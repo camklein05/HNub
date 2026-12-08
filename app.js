@@ -462,12 +462,18 @@ function vForms(){
   ${admin||canLead()?`<div class="row">${admin?`<button class="link" data-act="resp" data-id="${esc(f.id)}">Responses (${n}/${S.members.length})</button>`:''}${canLead()?`<button class="link" data-act="editForm" data-id="${esc(f.id)}">Edit</button>`:''}</div>`:''}</article>`}).join(''):empty('No forms right now.'));
 }
 function vElect(){
-  const run_=id=>S.cands.filter(c=>(c.r||{})[id]).map(c=>({uid:c.id,...c.r[id]}));
-  return head('Elections',addBtn('addElection','New position'))+
-  (S.elections.length?S.elections.map(e=>{const cs=run_(e.id),mine=cs.find(c=>c.uid===me);return `<section class="card"><div class="row"><div><span class="tag ${e.open?'t-gig':''}">${e.open?'Open':'Closed'}</span><h2>${esc(e.position)}</h2></div><span class="sp"></span>
-  ${e.open?`<button class="${mine?'ghost':'btn'}" data-act="run" data-id="${esc(e.id)}">${mine?'Edit my candidacy':'Run for this'}</button>`:''}${admin?`<button class="link" data-act="editElection" data-id="${esc(e.id)}">Edit</button>`:''}</div>
-  ${e.desc?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(e.desc)}</p>`:''}
-  ${cs.length?`<div class="cands">${cs.map(c=>`<div class="cand"><div class="row" style="flex-wrap:nowrap">${avatar(c.uid)}<div><b>${esc(nm(c.uid))}</b>${nick(c.uid)?'<br>'+nick(c.uid):''}</div></div>${okUrl(c.link)?`<div><a class="btn" style="margin-top:8px" href="${esc(c.link)}" target="_blank" rel="noopener">▶ Watch speech</a></div>`:''}${c.statement?`<p>${esc(c.statement)}</p>`:''}${!okUrl(c.link)&&!c.statement?'<p class="mut small">No speech posted yet.</p>':''}${admin&&c.uid!==me?`<button class="link danger" data-act="dropCand" data-id="${esc(e.id)}" data-u="${esc(c.uid)}">Remove</button>`:''}</div>`).join('')}</div>`:`<p class="mut small">No candidates yet.</p>`}</section>`}).join(''):empty('No elections running.'));
+  const run_=id=>S.cands.filter(c=>(c.r||{})[id]).map(c=>({uid:c.id,...c.r[id]})).sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
+  const card=e=>{const cs=run_(e.id),mine=cs.find(c=>c.uid===me),interest=e.mode==='interest';
+    const btn=e.open?(interest?`<button class="${mine?'ghost':'btn'}" data-act="run" data-id="${esc(e.id)}">${mine?'Edit my sign-up':'Add my name'}</button>`:`<button class="${mine?'ghost':'btn'}" data-act="run" data-id="${esc(e.id)}">${mine?'Edit my submission':'Submit a video'}</button>`):'';
+    const rm=c=>isPrez&&c.uid!==me?`<button class="link small danger" data-act="dropCand" data-id="${esc(e.id)}" data-u="${esc(c.uid)}">Remove</button>`:'';
+    const list=interest
+      ?(cs.length?`<ol class="signup">${cs.map(c=>`<li><span class="row" style="flex-wrap:nowrap;gap:10px">${avatar(c.uid)}<span><b>${esc(nm(c.uid))}</b>${nick(c.uid)?' '+nick(c.uid):''}${c.statement?`<span class="small mut" style="display:block;white-space:pre-wrap">${esc(c.statement)}</span>`:''}</span></span>${rm(c)}</li>`).join('')}</ol>`:`<p class="mut small">Nobody has signed up yet.</p>`)
+      :(cs.length?`<div class="cands">${cs.map(c=>`<div class="cand"><div class="row" style="flex-wrap:nowrap">${avatar(c.uid)}<div><b>${esc(nm(c.uid))}</b>${nick(c.uid)?'<br>'+nick(c.uid):''}</div></div>${okUrl(c.link)?`<div><a class="btn" style="margin-top:8px" href="${esc(c.link)}" target="_blank" rel="noopener">▶ Watch speech</a></div>`:''}${c.statement?`<p>${esc(c.statement)}</p>`:''}${!okUrl(c.link)&&!c.statement?'<p class="mut small">No video yet.</p>':''}${rm(c)}</div>`).join('')}</div>`:`<p class="mut small">No submissions yet.</p>`);
+    return `<section class="card"><div class="row"><div><span class="tag ${e.open?'t-gig':''}">${e.open?'Open':'Closed'}</span> <span class="tag">${interest?'Interest sign-up':'Video submissions'}</span><h2>${esc(e.position)}</h2></div><span class="sp"></span>${btn}${isPrez?`<button class="link" data-act="editElection" data-id="${esc(e.id)}">Edit</button>`:''}</div>
+    ${e.desc?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(e.desc)}</p>`:''}
+    <div class="small mut" style="margin:12px 0 4px">${cs.length} ${interest?'signed up':'submitted'}</div>${list}</section>`};
+  return head('Elections',isPrez?'<button class="ghost" data-act="addElection">+ Open a position</button>':'')+
+   (S.elections.length?[...S.elections].sort((a,b)=>(b.open?1:0)-(a.open?1:0)||String(b.created_at||'').localeCompare(String(a.created_at||''))).map(card).join(''):empty('No positions are open right now.'));
 }
 function vFaq(){return head('FAQ',`<button class="btn" data-act="ask">Ask a question</button>`+addBtn('addFaq','Add answer'))+`<input class="search" id="faqq" type="search" placeholder="Search questions" value="${esc(faqQ)}" aria-label="Search FAQ"><div id="faqlist"></div>`}
 function drawFaq(){
@@ -664,14 +670,25 @@ function respSheet(f){
   $('#cpcsv').onclick=async e=>{try{await navigator.clipboard.writeText(csv);e.target.textContent='Copied ✓'}catch(_){e.target.textContent='Copy failed'}};
 }
 function elSheet(e={}){
-  sheet(e.id?'Edit position':'New election',fld('Position','position',e.position,'text','required placeholder="President"')+area('Description','desc',e.desc,'placeholder="What the role involves, speech deadline, when voting happens…"')+chk('Open for candidates','open',e.id?e.open:true),
-  {onSubmit:fd=>W('elections',sb.from('elections').upsert({id:e.id||uuid(),position:gv(fd,'position'),descr:gv(fd,'desc'),open:!!fd.get('open')})),
+  if(!isPrez){toast('Only the President can open positions.');return}
+  const mode=e.mode||'interest';
+  sheet(e.id?'Edit position':'Open a position',fld('Position','position',e.position,'text','required placeholder="Music Director"')+area('Description','desc',e.desc,'placeholder="What the role involves, deadlines, when voting happens…"')+
+   `<p style="margin:16px 0 6px;font-weight:600">How should people put themselves forward?</p>
+   <label class="fo"><input type="radio" name="mode" value="interest" ${mode==='interest'?'checked':''}><span><b>Interest sign-up sheet</b><span class="small mut" style="display:block">Members add their name to a list everyone can see, with an optional note.</span></span></label>
+   <label class="fo"><input type="radio" name="mode" value="video" ${mode==='video'?'checked':''}><span><b>Open video submissions</b><span class="small mut" style="display:block">Candidates post a link to a speech video, plus a written statement.</span></span></label>`+
+   chk('Open (members can sign up / submit)','open',e.id?e.open:true)+(e.id?'<p class="help">Switching type keeps everyone already on the list.</p>':''),
+  {onSubmit:fd=>W('elections',sb.from('elections').upsert({id:e.id||uuid(),position:gv(fd,'position'),descr:gv(fd,'desc'),mode:gv(fd,'mode')||'interest',open:!!fd.get('open')}).then(r=>{if(r.error&&/mode/.test(r.error.message))r.error={message:'Elections need a quick database update first: run elections-update.sql in Supabase.'};return r})),
    onDelete:e.id?()=>W('elections',sb.from('elections').delete().eq('id',e.id)):null});
 }
 function runSheet(e){
+  if(e.mode==='interest'){const c=(myDoc('cands').r||{})[e.id]||{};
+    sheet(`Sign up: ${e.position}`,area('Note (optional)','statement',c.statement,'placeholder="Why you\'re interested, what you\'d bring…" style="min-height:80px"')+`<p class="help">Your name and note show on the list for everyone.</p>`,
+    {submit:c.at?'Save':'Add my name',onSubmit:()=>W('candidates',sb.from('candidates').upsert({election_id:e.id,user_id:me,link:'',statement:gv(new FormData($('#shf')),'statement'),at:c.at||new Date().toISOString()})),
+     onDelete:c.at?()=>W('candidates',sb.from('candidates').delete().match({election_id:e.id,user_id:me})):null});
+    if(c.at)$('#shdel').textContent='Remove my name';return}
   const c=(myDoc('cands').r||{})[e.id]||{};
-  sheet(`Run for ${e.position}`,fld('Link to your speech video','link',c.link,'url','placeholder="https://youtu.be/…"')+`<p class="help">Upload it to YouTube as <b>Unlisted</b> (or Google Drive, shared with “anyone with the link”) and paste the link.</p>`+area('Statement','statement',c.statement,'placeholder="Why you\'re running"'),
-  {submit:'Save candidacy',onSubmit:async fd=>{const link=gv(fd,'link');if(link&&!okUrl(link))throw{message:'The link must start with https://'};
+  sheet(`Video submission: ${e.position}`,fld('Link to your speech video','link',c.link,'url','placeholder="https://youtu.be/…"')+`<p class="help">Upload it to YouTube as <b>Unlisted</b> (or Google Drive, shared with “anyone with the link”) and paste the link.</p>`+area('Statement','statement',c.statement,'placeholder="Why you\'re running"'),
+  {submit:'Submit',onSubmit:async fd=>{const link=gv(fd,'link');if(link&&!okUrl(link))throw{message:'The link must start with https://'};
      await W('candidates',sb.from('candidates').upsert({election_id:e.id,user_id:me,link,statement:gv(fd,'statement'),at:new Date().toISOString()}))},
    onDelete:c.at?()=>W('candidates',sb.from('candidates').delete().match({election_id:e.id,user_id:me})):null});
   if(c.at)$('#shdel').textContent='Withdraw';
@@ -799,7 +816,7 @@ document.addEventListener('click',async e=>{
     try{await W('rsvps',cur===v?sb.from('rsvps').delete().match({event_id:id,user_id:me}):sb.from('rsvps').upsert({event_id:id,user_id:me,status:v}))}catch(err){toast(errMsg(err))}return}
   if(a==='mark'){const u=b.dataset.u,v=b.dataset.v,cur=(docOf('att',u).e||{})[id];b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b&&cur!==v));
     try{await W('attendance',cur===v?sb.from('attendance').delete().match({event_id:id,user_id:u}):sb.from('attendance').upsert({event_id:id,user_id:u,status:v}))}catch(err){$('#sherr').textContent=errMsg(err)}return}
-  if(a==='dropCand'){try{await W('candidates',sb.from('candidates').delete().match({election_id:id,user_id:b.dataset.u}))}catch(err){toast(errMsg(err))}return}
+  if(a==='dropCand'){if(!isPrez)return;try{await W('candidates',sb.from('candidates').delete().match({election_id:id,user_id:b.dataset.u}))}catch(err){toast(errMsg(err))}return}
   if(a==='who')return whoSheet(find('events'));
   if(a==='moreUp'){showAllUp=!showAllUp;return render()}
   if(a==='songf'){songF=b.dataset.v;return render()}
