@@ -275,7 +275,6 @@ function drawSongs(){
 const prof=id=>(R.profiles||[]).find(p=>p.id===id)||{};
 const titleOf=uid=>(S.settings.titles||{})[uid]||'';
 const nick=id=>{const p=prof(id),n=p.nickname,e=p.nick_emoji;return n?`<span class="nick">${e?`<span class="ne">${esc(e)}</span> `:''}${esc(n)}</span>`:''};
-const EMOJIS=['🦆','🐸','🦄','🐝','🦋','🐙','🦖','🐧','🦩','🐢','🐶','🐱','🍕','🍓','🍉','🌮','🧁','🍩','🔥','⭐','🌈','🌙','☀️','⚡','🎤','🎶','🎹','🎸','👑','💎','🪩','🎀','💅','😎','🤠','👻','🤡','🫠','🧃','🍀'];
 const firstEmoji=t=>{t=String(t||'').trim();if(!t)return'';const g=window.Intl?.Segmenter?[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(t)].map(x=>x.segment):[...t];const e=g.find(x=>/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(x));return e||''};
 function avatar(id,cls=''){const p=prof(id),u=p.avatar&&purl[p.avatar];const ini=(nm(id)||'?').split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
   return u?`<img class="av ${cls}" src="${esc(u)}" alt="">`:`<span class="av ini ${cls}" aria-hidden="true">${esc(ini)}</span>`}
@@ -469,9 +468,9 @@ async function squareAvatar(f){
 function meSheet(){
   const p=prof(me),[bm,bd]=(p.birthday||'-').split('-');
   const opt=(l)=>[['',l],];
-  sheet('Edit profile',`<div class="avedit">${avatar(me,'lg')}<label class="ghost" style="cursor:pointer">Choose profile picture<input type="file" name="avatar" accept="image/*" hidden></label></div>`+
+  sheet('Edit profile',`<div class="avedit">${avatar(me,'lg')}<button type="button" class="ghost" id="avbtn">Choose profile picture</button><input type="file" name="avatar" accept="image/*" hidden></div>`+
    `<div class="nickrow">${fld('Fuck fuck name','nickname',p.nickname,'text','maxlength="40" placeholder="Shows in a bubble under your name"')}${fld('Emoji','nick_emoji',p.nick_emoji,'text','maxlength="16" placeholder="🦆" inputmode="text" autocomplete="off"')}</div>
-   <div class="epick" role="group" aria-label="Pick an emoji">${EMOJIS.map(e=>`<button type="button" data-e="${e}" class="${p.nick_emoji===e?'on':''}" aria-label="${e}">${e}</button>`).join('')}</div><p class="help">Tap one, or type any emoji in the box.</p>`+
+   <div class="epick"><emoji-picker class="dark"></emoji-picker><p class="help" id="epfb" hidden>The emoji list didn't load. Type any emoji into the box from your keyboard instead.</p></div>`+
    `<div class="two">${fld('Hometown','hometown',p.hometown,'text','placeholder="Nashville, TN"')}${sel('Grade','grade',[['','Choose…'],...['First-year','Sophomore','Junior','Senior','Grad student'].map(g=>[g,g])],p.grade||'')}</div>`+
    `<div class="two">${sel('In HN since','hn_since',[['','Choose…'],...hnTerms().map(t=>[t,t])],p.hn_since||'')}${sel('T-shirt size','shirt',[['','Choose…'],...['XS','S','M','L','XL','XXL'].map(x=>[x,x])],p.shirt||'')}</div>`+
    `<div class="two">${sel('Birthday month','bm',[['','Month'],...MONTHS.map((m,i)=>[String(i+1).padStart(2,'0'),m])],bm||'')}${sel('Birthday day','bd',[['','Day'],...Array.from({length:31},(_,i)=>[String(i+1).padStart(2,'0'),String(i+1)])],bd||'')}</div>`+
@@ -491,7 +490,12 @@ function meSheet(){
     if(error)throw /column/i.test(error.message)?{message:'Profiles need a quick database update first. Ask Cameron to run profile-update.sql.'}:error;
     await load('profiles');
   }});
-  $('#shf .epick').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;$('#shf [name=nick_emoji]').value=b.dataset.e;$('#shf').querySelectorAll('.epick button').forEach(x=>x.classList.toggle('on',x===b))};
+  const ep=$('#shf emoji-picker');ep.addEventListener('emoji-click',e=>{const u=e.detail?.unicode;if(u)$('#shf [name=nick_emoji]').value=u});
+  setTimeout(()=>{if(!customElements.get('emoji-picker')&&$('#epfb')){$('#epfb').hidden=false;ep.remove()}},4000);
+  const avIn=$('#shf [name=avatar]');
+  $('#avbtn').onclick=()=>{const g=document.createElement('div');g.className='guide';g.innerHTML=`<div class="gbox" role="dialog" aria-modal="true" aria-labelledby="gt"><h3 id="gt">Picture guidelines</h3><p>This should <b>not</b> be a “good” picture of you. Make it fun, weird, and flirty — that’s what HN is all about!</p><div class="row" style="justify-content:flex-end"><button type="button" class="ghost" data-g="no">Cancel</button><button type="button" class="btn" data-g="ok">Got it, pick a photo</button></div></div>`;
+    $('#shf').appendChild(g);g.querySelector('[data-g=ok]').focus();
+    g.onclick=e=>{const b=e.target.closest('[data-g]');if(!b&&e.target!==g)return;g.remove();if(b?.dataset.g==='ok')avIn.click()}};
   $('#shf [name=avatar]').onchange=async e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);const a=$('#shf .avedit .av');a.outerHTML=`<img class="av lg" src="${u}" alt="">`};
 }
 const TITLES=['President','Vice President','Music Director','Treasurer','PR Chair','Choreographer'];
