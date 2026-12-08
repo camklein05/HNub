@@ -54,7 +54,7 @@ function derive(){
   const mine=alBy[myEmail];admin=!!mine?.is_officer;lead=['President','Vice President'].includes(mine?.title);
   const idOf=title=>pr.find(p=>alBy[p.email]?.title===title)?.id||'';
   S.settings={president:idOf('President'),vp:idOf('Vice President')};
-  S.members=pr.filter(p=>p.part).map(p=>({id:p.id,part:p.part,role:p.role,phone:p.phone,email:p.email}));
+  S.members=pr.map(p=>({id:p.id,role:p.role,phone:p.phone,email:p.email}));
   S.events=(R.events||[]).map(e=>({id:e.id,title:e.title,type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes}));
   S.rsvps=groupBy(R.rsvps,'e',r=>({k:r.event_id,v:r.status}));
   S.att=groupBy(R.attendance,'e',r=>({k:r.event_id,v:r.status}));
@@ -86,7 +86,6 @@ function render(){
   drawHero(r==='home');
   const v={home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
   let top=status?`<div class="note">${esc(status)}</div>`:'';
-  if(R.profiles&&!mem(me)&&r!=='people')top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Tell the group which part you sing.</span><button class="btn" data-act="editMe">Set my voice part</button></div>`;
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
   if(r==='music')drawSongs();if(r==='faq')drawFaq();
 }
@@ -224,7 +223,7 @@ function vAtt(){
   const rows=admin?[...S.members].sort(byName):(mem(me)?[mem(me)]:[]),my=attStats(me);
   let out=head('Attendance');
   if(!admin)out+=`<div class="card row" style="margin-bottom:22px"><div><div class="small mut">Your attendance</div><div class="big">${my.rate==null?'—':my.rate+'%'}</div></div><span class="sp"></span><div class="small mut">${my.p} present · ${my.l} late · ${my.x} excused · ${my.a} absent</div></div>`;
-  out+=`<section><h2 style="margin-bottom:10px">${admin?'Everyone':'Your record'}</h2>${rows.length?`<div class="card" style="padding:4px 8px;overflow-x:auto"><table><thead><tr><th>Name</th><th>Part</th><th class="n">Present</th><th class="n">Late</th><th class="n">Excused</th><th class="n">Absent</th><th class="n">Rate</th><th></th></tr></thead><tbody>${rows.map(m=>{const c=attStats(m.id);return `<tr><td>${esc(nm(m.id))}</td><td>${esc(m.part||'')}</td><td class="n">${c.p}</td><td class="n">${c.l}</td><td class="n">${c.x}</td><td class="n">${c.a}</td><td class="n">${c.rate==null?'—':c.rate+'%'}</td><td style="width:90px"><div class="bar"><i style="width:${c.rate||0}%"></i></div></td></tr>`}).join('')}</tbody></table></div><p class="small mut">Rate counts present and late; excused absences don't count against anyone.</p>`:empty(admin?'Nobody is on the roster yet.':'Set your voice part to appear here.')}</section>`;
+  out+=`<section><h2 style="margin-bottom:10px">${admin?'Everyone':'Your record'}</h2>${rows.length?`<div class="card" style="padding:4px 8px;overflow-x:auto"><table><thead><tr><th>Name</th><th class="n">Present</th><th class="n">Late</th><th class="n">Excused</th><th class="n">Absent</th><th class="n">Rate</th><th></th></tr></thead><tbody>${rows.map(m=>{const c=attStats(m.id);return `<tr><td>${esc(nm(m.id))}</td><td class="n">${c.p}</td><td class="n">${c.l}</td><td class="n">${c.x}</td><td class="n">${c.a}</td><td class="n">${c.rate==null?'—':c.rate+'%'}</td><td style="width:90px"><div class="bar"><i style="width:${c.rate||0}%"></i></div></td></tr>`}).join('')}</tbody></table></div><p class="small mut">Rate counts present and late; excused absences don't count against anyone.</p>`:empty('Nobody has signed up yet.')}</section>`;
   out+=`<section><h2 style="margin-bottom:10px">Past events</h2>${past.length?past.map(e=>{const t={p:0,l:0,x:0,a:0};for(const d of S.att){const v=(d.e||{})[e.id];if(t[v]!=null)t[v]++}const mine=(myDoc('att').e||{})[e.id];
     return `<div class="card row"><div><span class="tag t-${esc(e.type)}">${esc(TYPES[e.type]||'Event')}</span><b style="display:block">${esc(e.title)}</b><div class="small mut">${esc(fmtDay(e.date))}${admin?` · ${t.p} present · ${t.l} late · ${t.x} excused · ${t.a} absent`:mine?' · You: '+esc(Object.fromEntries(ATT)[mine]):''}</div></div><span class="sp"></span>${admin?`<button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">Take attendance</button>`:''}</div>`}).join(''):empty('Attendance shows up here once events have happened.')}</section>`;
   return out;
@@ -234,18 +233,17 @@ function vMusic(){
   <div class="chips">${[['all','All'],...Object.entries(STAT)].map(([k,l])=>`<button data-act="songf" data-v="${k}" class="${songF===k?'on':''}">${esc(l)}</button>`).join('')}</div><div id="songlist"></div>`;
 }
 function drawSongs(){
-  const el=$('#songlist');if(!el)return;const myPart=mem(me)?.part,q=songQ.toLowerCase();
+  const el=$('#songlist');if(!el)return;const q=songQ.toLowerCase();
   const list=S.songs.filter(s=>(songF==='all'||s.status===songF)&&(!q||[s.title,s.arranger,s.soloist].join(' ').toLowerCase().includes(q))).sort((a,b)=>String(a.title).localeCompare(String(b.title)));
   el.innerHTML=list.length?`<div class="songs">${list.map(s=>{const tr=s.tracks||{};return `<article class="card" style="margin:0"><span class="tag">${esc(STAT[s.status]||'Learning')}</span><h3>${esc(s.title)}</h3>
   <div class="small mut">${s.arranger?'Arr. '+esc(s.arranger):''}${s.soloist?' · Solo: '+esc(s.soloist):''}</div>${s.notes?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(s.notes)}</p>`:''}
-  <div class="links">${okUrl(s.sheet)?`<a href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music</a>`:''}${PARTS.filter(([k])=>okUrl(tr[k])).map(([k])=>`<a class="${k===myPart?'mine':''}" href="${esc(tr[k])}" target="_blank" rel="noopener">${esc(k)} track</a>`).join('')}</div>
+  <div class="links">${okUrl(s.sheet)?`<a href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music</a>`:''}${PARTS.filter(([k])=>okUrl(tr[k])).map(([k])=>`<a href="${esc(tr[k])}" target="_blank" rel="noopener">${esc(k)} track</a>`).join('')}</div>
   ${admin?`<button class="link" data-act="editSong" data-id="${esc(s.id)}">Edit</button>`:''}</article>`}).join('')}</div>`:empty(S.songs.length?'No songs match.':'No songs in the repertoire yet.');
 }
 function vPeople(){
-  const by={};for(const m of S.members)(by[m.part]||(by[m.part]=[])).push(m);
   const lead=uid=>uid===S.settings.president?'President':uid===S.settings.vp?'Vice President':'';
-  return head('People',`<button class="ghost" data-act="editMe">Edit my profile</button><button class="ghost" data-act="signout">Sign out</button>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} set up</p>
-  ${S.members.length?PARTS.filter(([k])=>by[k]).map(([k,l])=>`<div class="part"><h3>${esc(l.toUpperCase())}</h3><div class="ppl">${by[k].sort(byName).map(m=>`<div class="person"><b>${esc(nm(m.id))}</b>${lead(m.id)||m.role?`<div class="small" style="color:var(--cy)">${esc([lead(m.id),m.role].filter(Boolean).join(' · '))}</div>`:''}<div class="small mut">${esc(m.email||'')}</div>${m.phone?`<div class="small mut">${esc(m.phone)}</div>`:''}</div>`).join('')}</div></div>`).join(''):empty('Nobody has set a voice part yet.')}`;
+  return head('People',`<button class="ghost" data-act="editMe">Edit my profile</button><button class="ghost" data-act="signout">Sign out</button>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up</p>
+  ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(m=>`<div class="person"><b>${esc(nm(m.id))}</b>${lead(m.id)||m.role?`<div class="small" style="color:var(--cy)">${esc([lead(m.id),m.role].filter(Boolean).join(' · '))}</div>`:''}<div class="small mut">${esc(m.email||'')}</div>${m.phone?`<div class="small mut">${esc(m.phone)}</div>`:''}</div>`).join('')}</div>`:empty('Nobody has signed up yet.')}`;
 }
 function vTree(){
   const ids=new Set(S.tree.map(n=>n.id)),kids={};
@@ -411,8 +409,8 @@ function pollSheet(p={}){
 }
 function meSheet(){
   const p=(R.profiles||[]).find(x=>x.id===me)||{};
-  sheet('My profile',`<p class="mut" style="margin-top:0">${esc(names[me]||'')} · ${esc(myEmail)}</p>`+sel('Voice part','part',PARTS,p.part||'S1')+fld('Role in the group','role',p.role,'text','placeholder="Music director, treasurer…"')+fld('Phone','phone',p.phone,'tel')+`<p class="help">Your email and phone are visible to the group.</p>`,
-  {onSubmit:fd=>W('profiles',sb.from('profiles').update({part:gv(fd,'part'),role:gv(fd,'role'),phone:gv(fd,'phone')}).eq('id',me)),extra:'<button type="button" class="ghost" data-act="signout">Sign out</button>'});
+  sheet('My profile',`<p class="mut" style="margin-top:0">${esc(names[me]||'')} · ${esc(myEmail)}</p>`+fld('Role in the group','role',p.role,'text','placeholder="Music director, treasurer…"')+fld('Phone','phone',p.phone,'tel')+`<p class="help">Your email and phone are visible to the group.</p>`,
+  {onSubmit:fd=>W('profiles',sb.from('profiles').update({role:gv(fd,'role'),phone:gv(fd,'phone')}).eq('id',me)),extra:'<button type="button" class="ghost" data-act="signout">Sign out</button>'});
 }
 function setSheet(){
   const al=[...(R.allowed||[])].sort((a,b)=>a.name.localeCompare(b.name));
@@ -426,13 +424,12 @@ function setSheet(){
 }
 function whoSheet(ev){
   const by={yes:[],maybe:[],no:[]};for(const r of S.rsvps){const v=(r.e||{})[ev.id];if(v)by[v].push(r.id)}
-  const part=id=>mem(id)?.part,tally=PARTS.map(([k])=>[k,by.yes.filter(id=>part(id)===k).length]).filter(x=>x[1]);
-  sheet(ev.title,(tally.length?`<p style="margin-top:0"><b>Going by part:</b> ${esc(tally.map(([k,n])=>k+' '+n).join(' · '))}</p>`:'')+[['yes','Going'],['maybe','Maybe'],['no',"Can't make it"]].map(([k,l])=>`<h3 style="margin:14px 0 4px">${l} (${by[k].length})</h3><p style="margin:0" class="mut">${esc(by[k].map(id=>nm(id)+(part(id)?` (${part(id)})`:'')).join(', ')||'Nobody yet')}</p>`).join(''));
+  sheet(ev.title,[['yes','Going'],['maybe','Maybe'],['no',"Can't make it"]].map(([k,l])=>`<h3 style="margin:14px 0 4px">${l} (${by[k].length})</h3><p style="margin:0" class="mut">${esc(by[k].map(id=>nm(id)).sort().join(', ')||'Nobody yet')}</p>`).join(''));
 }
 function attSheet(ev){
-  const ms=[...S.members].sort((a,b)=>PARTS.findIndex(p=>p[0]===a.part)-PARTS.findIndex(p=>p[0]===b.part)||byName(a,b));
+  const ms=[...S.members].sort(byName);
   const cur=uid=>(docOf('att',uid).e||{})[ev.id];
-  sheet(`Attendance: ${ev.title}`,`<p class="small mut" style="margin-top:0">${esc(fmtDay(ev.date))} · taps save instantly.</p>`+(ms.length?ms.map(m=>`<div class="attrow"><b>${esc(nm(m.id))} <span class="mut small">${esc(m.part||'')}</span></b><span class="seg">${ATT.map(([k,l])=>`<button type="button" data-act="mark" data-id="${esc(ev.id)}" data-u="${esc(m.id)}" data-v="${k}" class="${cur(m.id)===k?'on':''}">${l}</button>`).join(' ')}</span></div>`).join(''):empty('Nobody is on the roster yet.')),
+  sheet(`Attendance: ${ev.title}`,`<p class="small mut" style="margin-top:0">${esc(fmtDay(ev.date))} · taps save instantly.</p>`+(ms.length?ms.map(m=>`<div class="attrow"><b>${esc(nm(m.id))}</b><span class="seg">${ATT.map(([k,l])=>`<button type="button" data-act="mark" data-id="${esc(ev.id)}" data-u="${esc(m.id)}" data-v="${k}" class="${cur(m.id)===k?'on':''}">${l}</button>`).join(' ')}</span></div>`).join(''):empty('Nobody is on the roster yet.')),
   {extra:ms.length?`<button type="button" class="ghost" id="allp">Mark the rest present</button>`:''});
   const b=$('#allp');if(b)b.onclick=async()=>{b.disabled=true;const rows=ms.filter(m=>!cur(m.id)).map(m=>({event_id:ev.id,user_id:m.id,status:'p'}));
     try{if(rows.length)await W('attendance',sb.from('attendance').upsert(rows));rows.forEach(r=>document.querySelector(`[data-act=mark][data-u="${CSS.escape(r.user_id)}"][data-v=p]`)?.classList.add('on'));b.textContent='Done ✓'}catch(e){$('#sherr').textContent=errMsg(e)}};
