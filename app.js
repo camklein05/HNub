@@ -274,7 +274,9 @@ function drawSongs(){
 }
 const prof=id=>(R.profiles||[]).find(p=>p.id===id)||{};
 const titleOf=uid=>(S.settings.titles||{})[uid]||'';
-const nick=id=>{const n=prof(id).nickname;return n?`<span class="nick">${esc(n)}</span>`:''};
+const nick=id=>{const p=prof(id),n=p.nickname,e=p.nick_emoji;return n?`<span class="nick">${e?`<span class="ne">${esc(e)}</span> `:''}${esc(n)}</span>`:''};
+const EMOJIS=['🦆','🐸','🦄','🐝','🦋','🐙','🦖','🐧','🦩','🐢','🐶','🐱','🍕','🍓','🍉','🌮','🧁','🍩','🔥','⭐','🌈','🌙','☀️','⚡','🎤','🎶','🎹','🎸','👑','💎','🪩','🎀','💅','😎','🤠','👻','🤡','🫠','🧃','🍀'];
+const firstEmoji=t=>{t=String(t||'').trim();if(!t)return'';const g=window.Intl?.Segmenter?[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(t)].map(x=>x.segment):[...t];const e=g.find(x=>/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(x));return e||''};
 function avatar(id,cls=''){const p=prof(id),u=p.avatar&&purl[p.avatar];const ini=(nm(id)||'?').split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
   return u?`<img class="av ${cls}" src="${esc(u)}" alt="">`:`<span class="av ini ${cls}" aria-hidden="true">${esc(ini)}</span>`}
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -468,7 +470,8 @@ function meSheet(){
   const p=prof(me),[bm,bd]=(p.birthday||'-').split('-');
   const opt=(l)=>[['',l],];
   sheet('Edit profile',`<div class="avedit">${avatar(me,'lg')}<label class="ghost" style="cursor:pointer">Choose profile picture<input type="file" name="avatar" accept="image/*" hidden></label></div>`+
-   fld('Fuck fuck name','nickname',p.nickname,'text','maxlength="40" placeholder="Shows in a bubble under your name"')+
+   `<div class="nickrow">${fld('Fuck fuck name','nickname',p.nickname,'text','maxlength="40" placeholder="Shows in a bubble under your name"')}${fld('Emoji','nick_emoji',p.nick_emoji,'text','maxlength="16" placeholder="🦆" inputmode="text" autocomplete="off"')}</div>
+   <div class="epick" role="group" aria-label="Pick an emoji">${EMOJIS.map(e=>`<button type="button" data-e="${e}" class="${p.nick_emoji===e?'on':''}" aria-label="${e}">${e}</button>`).join('')}</div><p class="help">Tap one, or type any emoji in the box.</p>`+
    `<div class="two">${fld('Hometown','hometown',p.hometown,'text','placeholder="Nashville, TN"')}${sel('Grade','grade',[['','Choose…'],...['First-year','Sophomore','Junior','Senior','Grad student'].map(g=>[g,g])],p.grade||'')}</div>`+
    `<div class="two">${sel('In HN since','hn_since',[['','Choose…'],...hnTerms().map(t=>[t,t])],p.hn_since||'')}${sel('T-shirt size','shirt',[['','Choose…'],...['XS','S','M','L','XL','XXL'].map(x=>[x,x])],p.shirt||'')}</div>`+
    `<div class="two">${sel('Birthday month','bm',[['','Month'],...MONTHS.map((m,i)=>[String(i+1).padStart(2,'0'),m])],bm||'')}${sel('Birthday day','bd',[['','Day'],...Array.from({length:31},(_,i)=>[String(i+1).padStart(2,'0'),String(i+1)])],bd||'')}</div>`+
@@ -479,7 +482,8 @@ function meSheet(){
     const ig=gv(fd,'insta').replace(/^https?:\/\/(www\.)?instagram\.com\//i,'').replace(/^@/,'').replace(/\/.*$/,'');
     if(ig&&!instaOk(ig))throw{message:'That Instagram handle has characters Instagram doesn\'t allow.'};
     const m=gv(fd,'bm'),d=gv(fd,'bd');if(!!m!==!!d)throw{message:'Pick both a birthday month and day, or neither.'};
-    const row={nickname:gv(fd,'nickname'),hometown:gv(fd,'hometown'),grade:gv(fd,'grade'),hn_since:gv(fd,'hn_since'),shirt:gv(fd,'shirt'),birthday:m?`${m}-${d}`:'',fav_song:gv(fd,'fav_song'),fav_musical:gv(fd,'fav_musical'),insta:ig,fun_fact:gv(fd,'fun_fact'),role:gv(fd,'role'),phone:gv(fd,'phone')};
+    const em=firstEmoji(gv(fd,'nick_emoji'));if(gv(fd,'nick_emoji')&&!em)throw{message:'The emoji box needs an emoji, not letters.'};
+    const row={nick_emoji:em,nickname:gv(fd,'nickname'),hometown:gv(fd,'hometown'),grade:gv(fd,'grade'),hn_since:gv(fd,'hn_since'),shirt:gv(fd,'shirt'),birthday:m?`${m}-${d}`:'',fav_song:gv(fd,'fav_song'),fav_musical:gv(fd,'fav_musical'),insta:ig,fun_fact:gv(fd,'fun_fact'),role:gv(fd,'role'),phone:gv(fd,'phone')};
     const f=fd.get('avatar');
     if(f&&f.size){$('#shok').textContent='Uploading picture…';const b=await squareAvatar(f);const path=`${me}/avatar-${uuid()}.jpg`;
       await run(sb.storage.from('photos').upload(path,b,{contentType:'image/jpeg'}));row.avatar=path;if(p.avatar)sb.storage.from('photos').remove([p.avatar])}
@@ -487,6 +491,7 @@ function meSheet(){
     if(error)throw /column/i.test(error.message)?{message:'Profiles need a quick database update first. Ask Cameron to run profile-update.sql.'}:error;
     await load('profiles');
   }});
+  $('#shf .epick').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;$('#shf [name=nick_emoji]').value=b.dataset.e;$('#shf').querySelectorAll('.epick button').forEach(x=>x.classList.toggle('on',x===b))};
   $('#shf [name=avatar]').onchange=async e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);const a=$('#shf .avedit .av');a.outerHTML=`<img class="av lg" src="${u}" alt="">`};
 }
 const TITLES=['President','Vice President','Music Director','Treasurer','PR Chair','Choreographer'];
