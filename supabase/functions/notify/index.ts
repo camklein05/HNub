@@ -52,15 +52,19 @@ async function expected(eventId: string) {
 }
 
 // ids of people on the members list (removed members are left out).
-// Statuses: active, abroad, inactive, alumni. By default everyone except alumni.
-const CURRENT = ["active", "abroad", "inactive"];
-async function memberIds(statuses: string[] = CURRENT) {
+// Statuses: active, abroad, inactive, alumni. By default only Active members are notified.
+// Abroad and alumni only hear about things marked for them; Inactive members never get anything.
+async function memberIds(statuses: string[] = ["active"]) {
   const { data: al } = await db.from("allowed").select("*");
   const emails = (al || []).filter(a => statuses.includes(a.status || "active")).map(a => a.email);
   if (!emails.length) return [];
   const { data: pr } = await db.from("profiles").select("id").in("email", emails);
   return (pr || []).map(p => p.id as string);
 }
+
+// who a form / poll / election / announcement / event is for
+const audience = (r: { abroad?: boolean; alumni?: boolean }, alumniOk = true) =>
+  memberIds(["active", ...(r.abroad ? ["abroad"] : []), ...(r.alumni && alumniOk ? ["alumni"] : [])]);
 
 async function sendTo(userIds: string[] | "all", msg: { title: string; body: string; url: string; tag?: string }, except?: string) {
   const keys = await vapid();
@@ -200,10 +204,11 @@ Deno.serve(async req => {
       const md = today.slice(5);
       if (!(await once("birthdays:" + today))) return json({ skipped: true });
       const { data: pr } = await db.from("profiles").select("id, name, birthday");
-      const cur = new Set(await memberIds());
+      const cur = new Set(await memberIds(["active", "abroad"]));
       const bday = (pr || []).filter(p => p.birthday === md && cur.has(p.id));
+      const act = new Set(await memberIds());
       for (const p of bday) {
-        await sendTo([p.id], { title: `Happy birthday, ${first(p.name)}!`, body: "The whole group is celebrating you today. Open HNub for a surprise.", url: "#home", tag: "bday-me" });
+        if (act.has(p.id)) await sendTo([p.id], { title: `Happy birthday, ${first(p.name)}!`, body: "The whole group is celebrating you today. Open HNub for a surprise.", url: "#home", tag: "bday-me" });
         await sendTo("all", { title: `It's ${first(p.name)}'s birthday!`, body: `Wish ${p.name || "them"} a happy birthday today.`, url: "#home", tag: "bday-" + p.id }, p.id);
       }
       return json({ birthdays: bday.length });
@@ -221,12 +226,11 @@ Deno.serve(async req => {
     if (!(await once(key))) return json({ skipped: true });
 
     let sent = 0;
-    const EVERYONE = [...CURRENT, "alumni"];
-    if (kind === "announcement") sent = await sendTo(r.alumni ? await memberIds(EVERYONE) : "all", { title: "New announcement", body: r.title, url: "#home", tag: "ann-" + id }, me.id);
-    if (kind === "form") sent = await sendTo("all", { title: `New form: ${r.title}`, body: r.due ? `Due ${fmtDay(r.due)}. Tap to fill it out.` : "Tap to fill it out.", url: "#forms" }, me.id);
-    if (kind === "poll") sent = await sendTo("all", { title: `Find A Time: ${r.title}`, body: "Add your availability.", url: "#poll-" + id }, me.id);
-    if (kind === "election") sent = await sendTo("all", { title: `Election: ${r.position}`, body: r.mode === "interest" ? "Sign up if you're interested." : "Video submissions are open.", url: "#elections" }, me.id);
-    if (kind === "event") sent = await sendTo(["gig", "social"].includes(r.type) ? await memberIds(EVERYONE) : "all", { title: `New event: ${r.title}`, body: `${fmtDay(r.date)}${r.loc ? " · " + r.loc : ""}`, url: "#home" }, me.id);
+    if (kind === "announcement") sent = await sendTo(await audience(r), { title: "New announcement", body: r.title, url: "#home", tag: "ann-" + id }, me.id);
+    if (kind === "form") sent = await sendTo(await audience(r, false), { title: `New form: ${r.title}`, body: r.due ? `Due ${fmtDay(r.due)}. Tap to fill it out.` : "Tap to fill it out.", url: "#forms" }, me.id);
+    if (kind === "poll") sent = await sendTo(await audience(r, false), { title: `Find A Time: ${r.title}`, body: "Add your availability.", url: "#poll-" + id }, me.id);
+    if (kind === "election") sent = await sendTo(await audience(r, false), { title: `Election: ${r.position}`, body: r.mode === "interest" ? "Sign up if you're interested." : "Video submissions are open.", url: "#elections" }, me.id);
+    if (kind === "event") sent = await sendTo(await audience(r, ["gig", "social"].includes(r.type)), { title: `New event: ${r.title}`, body: `${fmtDay(r.date)}${r.loc ? " · " + r.loc : ""}`, url: "#home" }, me.id);
     if (kind === "room") sent = await sendTo(await expected(id), { title: `${titleCase(r.title)} is in ${r.loc}`, body: `${fmtDay(r.date)}${r.start_t ? " at " + fmtT(r.start_t) : ""}`, url: "#home", tag: "room-" + id }, me.id);
     if (kind === "conflict_request") {
       const { data: who } = await db.from("profiles").select("name").eq("id", r.user_id).maybeSingle();

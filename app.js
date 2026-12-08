@@ -60,7 +60,7 @@ function derive(){
   S.members=pr.filter(p=>(!al.length||alBy[p.email])&&stOf(p)!=='alumni').map(p=>({...p,status:stOf(p)}));
   S.active=S.members.filter(p=>p.status==='active');
   S.alumni=pr.filter(p=>alBy[p.email]&&stOf(p)==='alumni').map(p=>({...p,status:'alumni'}));
-  S.events=(R.events||[]).map(e=>({id:e.id,title:titleCase(e.title),type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes}));
+  S.events=(R.events||[]).map(e=>({id:e.id,title:titleCase(e.title),type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes,abroad:e.abroad,alumni:e.alumni}));
   S.rsvps=groupBy(R.rsvps,'e',r=>({k:r.event_id,v:r.status}));
   S.att=groupBy(R.attendance,'e',r=>({k:r.event_id,v:r.status}));
   S.songs=R.songs||[];
@@ -81,6 +81,13 @@ function derive(){
 let rq=0;function sched(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!painting&&!spinning)render()})}
 let curProfile=null,bdayPreview=false;
 function route(){let h=location.hash.slice(1)||'home';if(h==='birthday-preview'){bdayPreview=true;history.replaceState(null,'','#home');h='home';setTimeout(()=>confetti(220),300)}if(h==='profile'){curProfile=me;return'profile'}if(h.startsWith('profile-')){curProfile=h.slice(8);return'profile'}if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
+/* who an item (form, poll, election, announcement, event) is for: Active always, Abroad if ticked, Inactive never */
+const forStat=(x,st)=>(st||'active')==='active'||(st==='abroad'&&!!x?.abroad);
+const forMe=x=>forStat(x,myStatus);
+const expectedFor=x=>S.members.filter(m=>forStat(x,m.status));
+const audChk=(x,alumLabel)=>`<div class="aud"><p style="margin:18px 0 0;font-weight:600">Who gets this</p><p class="help" style="margin:2px 0 0">Active members always. Inactive members never.</p>${chk('Also include Abroad members','abroad',x.abroad)}${alumLabel?chk(alumLabel,'alumni',x.alumni):''}</div>`;
+const audVals=(fd,x,alum_)=>{const o={};if(fd.get('abroad')||x.abroad)o.abroad=!!fd.get('abroad');if(alum_&&(fd.get('alumni')||x.alumni))o.alumni=!!fd.get('alumni');return o};
+const audErr=r=>{if(r.error&&/abroad|alumni/.test(r.error.message))r.error={message:'Choosing who gets this needs a quick database update first: run audience-update.sql in Supabase.'};return r};
 const ALUM_OFF=['forms','elections','when','faq','conflicts','attendance','fun'];
 function render(){
   if(mustInstall()&&!recovering){document.body.classList.add('signedout');drawHero(false);$('#view').innerHTML=installWall();return}
@@ -467,7 +474,7 @@ function vAlumHome(){
 function vHome(){
   if(alum)return vAlumHome();
   const up=upcoming(),shown=showAllUp?up:up.slice(0,2);
-  const todo=S.forms.filter(f=>!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>isOpenE(e)&&!(e.mode==='interest'&&(myDoc('cands').r||{})[e.id]));
+  const todo=S.forms.filter(f=>forMe(f)&&!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>forMe(p)&&!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>forMe(e)&&isOpenE(e)&&!(e.mode==='interest'&&(myDoc('cands').r||{})[e.id]));
   const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
   return getAppCard(true)+bdayBanner()+`<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span><span class="segv"><button data-act="evView" data-v="list" class="${evView==='list'?'on':''}">List</button><button data-act="evView" data-v="cal" class="${evView==='cal'?'on':''}">Calendar</button></span>${addBtn('addEvent','Add event')}</div>
   ${evView==='cal'?calHTML():`${shown.length?shown.map(eventCard).join(''):empty('Nothing on the calendar yet.')}
@@ -721,11 +728,11 @@ async function decideConf(id,status){const c=S.conf.find(x=>x.id===id);if(!c)ret
 function vForms(){
   const fs=[...S.forms].sort((a,b)=>String(a.due||'9').localeCompare(String(b.due||'9')));
   return head('Forms & to-dos',addBtn('addForm','New form',canLead()))+
-  (fs.length?fs.map(f=>{const r=myResp(f.id),n=S.responses.filter(d=>(d.f||{})[f.id]).length;return `<article class="card"><div class="row"><div>${f.anon?'<span class="tag anon">Anonymous</span>':''}<h3>${esc(f.title)}</h3>
-  <div class="small">${r?'<span class="done">Done ✓</span>':f.closed?'<span class="mut">Closed</span>':f.due?`<span class="${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</span>`:'<span class="mut">To do</span>'}</div></div><span class="sp"></span>
-  ${!f.closed&&!(f.anon&&r)?`<button class="${r?'ghost':'btn'}" data-act="fill" data-id="${esc(f.id)}">${r?'Edit answers':'Fill out'}</button>`:''}</div>
+  (fs.length?fs.map(f=>{const r=myResp(f.id),n=S.responses.filter(d=>(d.f||{})[f.id]).length;return `<article class="card"><div class="row"><div>${f.anon?'<span class="tag anon">Anonymous</span>':''}<h3>${esc(f.title)}</h3>${canLead()&&f.abroad?'<div class="small" style="color:var(--cy)">Includes Abroad members</div>':''}
+  <div class="small">${r?'<span class="done">Done ✓</span>':f.closed?'<span class="mut">Closed</span>':!forMe(f)?'<span class="mut">Not required for you</span>':f.due?`<span class="${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</span>`:'<span class="mut">To do</span>'}</div></div><span class="sp"></span>
+  ${!f.closed&&!(f.anon&&r)?`<button class="${r||!forMe(f)?'ghost':'btn'}" data-act="fill" data-id="${esc(f.id)}">${r?'Edit answers':'Fill out'}</button>`:''}</div>
   ${f.desc?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(f.desc)}</p>`:''}
-  ${admin||canLead()?`<div class="row">${admin?`<button class="link" data-act="resp" data-id="${esc(f.id)}">Responses (${n}/${S.members.length})</button>`:''}${canLead()?`<button class="link" data-act="editForm" data-id="${esc(f.id)}">Edit</button>`:''}</div>`:''}</article>`}).join(''):empty('No forms right now.'));
+  ${admin||canLead()?`<div class="row">${admin?`<button class="link" data-act="resp" data-id="${esc(f.id)}">Responses (${n}/${expectedFor(f).length})</button>`:''}${canLead()?`<button class="link" data-act="editForm" data-id="${esc(f.id)}">Edit</button>`:''}</div>`:''}</article>`}).join(''):empty('No forms right now.'));
 }
 const isOpenE=e=>!!e.open&&(!e.deadline||new Date(e.deadline)>new Date());
 const fmtDeadline=d=>{const x=new Date(d);return x.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+' at '+x.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})};
@@ -770,7 +777,7 @@ function whoAt(p,i){
   const resp=S.avail.map(d=>({uid:d.id,s:new Set((d.p||{})[p.id]||[])})).filter(r=>r.s.size);
   const ids=new Set(resp.map(r=>r.uid));
   return {yes:resp.filter(r=>r.s.has(i)).map(r=>nm(r.uid)).sort(),no:resp.filter(r=>!r.s.has(i)).map(r=>nm(r.uid)).sort(),
-    none:S.members.filter(m=>!ids.has(m.id)).map(m=>nm(m.id)).sort()};
+    none:expectedFor(p).filter(m=>!ids.has(m.id)).map(m=>nm(m.id)).sort()};
 }
 function whoHTML(p,i){const cols=p.cols||[],per=Math.max(1,(p.toH-p.fromH)*2),w=whoAt(p,i);
   return `<b>${esc(colName(p,cols[Math.floor(i/per)]))}, ${esc(slotLabel(p,i%per))}</b>
@@ -817,8 +824,8 @@ const gv=(fd,k)=>String(fd.get(k)||'').trim();
 const nul=v=>v===''?null:v;
 
 function evSheet(ev={}){
-  sheet(ev.id?'Edit event':'New event',fld('Title','title',ev.title,'text','required placeholder="Tuesday rehearsal"')+sel('Type','type',Object.entries(TYPES),ev.type||'rehearsal')+fld('Date','date',ev.date||today(),'date','required')+`<div class="two">${fld('Starts','start',ev.start||'19:00','time')}${fld('Ends','end',ev.end||'','time')}</div>`+fld('Location','loc',ev.loc)+area('Notes','notes',ev.notes),
-  {onSubmit:async fd=>{const nid=ev.id||uuid();await W('events',sb.from('events').upsert({id:nid,title:titleCase(gv(fd,'title')),type:gv(fd,'type'),date:gv(fd,'date'),start_t:gv(fd,'start'),end_t:gv(fd,'end'),loc:gv(fd,'loc'),notes:gv(fd,'notes')}));if(!ev.id&&!/rehearsal/i.test(gv(fd,'title')))notify('event',nid)},
+  sheet(ev.id?'Edit event':'New event',fld('Title','title',ev.title,'text','required placeholder="Tuesday rehearsal"')+sel('Type','type',Object.entries(TYPES),ev.type||'rehearsal')+fld('Date','date',ev.date||today(),'date','required')+`<div class="two">${fld('Starts','start',ev.start||'19:00','time')}${fld('Ends','end',ev.end||'','time')}</div>`+fld('Location','loc',ev.loc)+area('Notes','notes',ev.notes)+audChk(ev,'Also notify alumni (shows and socials only)'),
+  {onSubmit:async fd=>{const nid=ev.id||uuid();await W('events',sb.from('events').upsert({id:nid,title:titleCase(gv(fd,'title')),type:gv(fd,'type'),date:gv(fd,'date'),start_t:gv(fd,'start'),end_t:gv(fd,'end'),loc:gv(fd,'loc'),notes:gv(fd,'notes'),...audVals(fd,ev,true)}).then(audErr));if(!ev.id&&!/rehearsal/i.test(gv(fd,'title')))notify('event',nid)},
    onDelete:ev.id?()=>W('events',sb.from('events').delete().eq('id',ev.id)):null});
 }
 /* ---------- audio compression (WAV/AIFF/big files -> MP3) ---------- */
@@ -878,8 +885,8 @@ function songSheet(s={}){
   f.addEventListener('change',e=>{const m=e.target.name?.match(/^up_(.+)$/);if(!m||!e.target.files[0])return;const t=e.target.closest('.trow').querySelector('.tname');t.textContent='Ready: '+e.target.files[0].name;t.style.color='var(--cy)'});
 }
 function annSheet(a={}){
-  sheet(a.id?'Edit announcement':'Post announcement',fld('Headline','title',a.title,'text','required')+area('Message','body',a.body)+(lead?chk('Pin to the top','pinned',a.pinned):'')+chk('Also show to alumni','alumni',a.alumni),
-  {submit:a.id?'Save':'Post',onSubmit:async fd=>{const nid=a.id||uuid();await W('announcements',sb.from('announcements').upsert({id:nid,title:gv(fd,'title'),body:gv(fd,'body'),pinned:lead?!!fd.get('pinned'):!!a.pinned,by:a.by||me,...(fd.get('alumni')||a.alumni?{alumni:!!fd.get('alumni')}:{})}).then(r=>{if(r.error&&/alumni/.test(r.error.message))r.error={message:'Showing announcements to alumni needs a quick database update first: run members-status.sql in Supabase.'};return r}));if(!a.id)notify('announcement',nid)},
+  sheet(a.id?'Edit announcement':'Post announcement',fld('Headline','title',a.title,'text','required')+area('Message','body',a.body)+(lead?chk('Pin to the top','pinned',a.pinned):'')+audChk(a,'Also show to alumni (and notify them)'),
+  {submit:a.id?'Save':'Post',onSubmit:async fd=>{const nid=a.id||uuid();await W('announcements',sb.from('announcements').upsert({id:nid,title:gv(fd,'title'),body:gv(fd,'body'),pinned:lead?!!fd.get('pinned'):!!a.pinned,by:a.by||me,...audVals(fd,a,true)}).then(audErr));if(!a.id)notify('announcement',nid)},
    onDelete:a.id&&lead?()=>W('announcements',sb.from('announcements').delete().eq('id',a.id)):null});
 }
 const QTYPES=[['short','Short answer'],['long','Paragraph'],['choice','Multiple choice'],['checks','Checkboxes'],['yesno','Yes / No'],['scale','Agree / disagree scale'],['date','Date']];
@@ -900,12 +907,12 @@ function formSheet(f={}){
   const draw=()=>{$('#qb').innerHTML=qs.length?qs.map(qCard).join(''):`<div class="empty small">No questions: members will just tick “I've done this.” Add questions to collect answers.</div>`};
   sheet(f.id?'Edit form':'New form',fld('Title','title',f.title,'text','required placeholder="Spring tour forms"')+area('Instructions (optional)','desc',f.desc,'style="min-height:60px"')+`<div class="two">${fld('Due date (optional)','due',f.due,'date')}<div></div></div>`+
    (f.id&&S.responses.some(d=>(d.f||{})[f.id])?(f.anon?'<p class="help" style="margin-top:14px"><b>Anonymous</b>: this can\'t be turned off once people have responded.</p>':''):`<label class="fo" style="margin-top:14px"><input type="checkbox" name="anon" ${f.anon?'checked':''}><span><b>Anonymous responses</b><span class="small mut" style="display:block">Names aren't saved with answers. You'll still see who has submitted, but not who wrote what. People can't edit after submitting.</span></span></label>`)+
-   `<p style="margin:22px 0 8px;font-weight:600">Questions</p><div id="qb"></div><button type="button" class="ghost" id="addq" style="margin-top:10px">+ Add question</button>`+chk('Closed (no more responses)','closed',f.closed),
+   `<p style="margin:22px 0 8px;font-weight:600">Questions</p><div id="qb"></div><button type="button" class="ghost" id="addq" style="margin-top:10px">+ Add question</button>`+audChk(f)+chk('Closed (no more responses)','closed',f.closed),
   {wide:true,onSubmit:fd=>{
     qs=qs.map(q=>({...q,label:q.label.trim(),opts:hasOpts(q.type)?q.opts.map(o=>o.trim()).filter(Boolean):[]}));
     const bad=qs.findIndex(q=>!q.label);if(bad>=0)throw{message:`Question ${bad+1} needs some text.`};
     const few=qs.findIndex(q=>hasOpts(q.type)&&q.opts.length<2);if(few>=0)throw{message:`Question ${few+1} needs at least two options.`};
-    const nid=f.id||uuid();return W('forms',sb.from('forms').upsert({id:nid,title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:qs.map(q=>({id:q.id,label:q.label,type:q.type,...(hasOpts(q.type)?{opts:q.opts}:{}),required:q.required,...(q.comment?{comment:true}:{})})),closed:!!fd.get('closed'),anon:f.id&&S.responses.some(d=>(d.f||{})[f.id])?!!f.anon:!!fd.get('anon')}).then(r=>{if(r.error&&/anon/.test(r.error.message))r.error={message:'Anonymous forms need a quick database update first: run anon-forms.sql in Supabase.'};return r})).then(()=>{if(!f.id)notify('form',nid)})},
+    const nid=f.id||uuid();return W('forms',sb.from('forms').upsert({id:nid,title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:qs.map(q=>({id:q.id,label:q.label,type:q.type,...(hasOpts(q.type)?{opts:q.opts}:{}),required:q.required,...(q.comment?{comment:true}:{})})),closed:!!fd.get('closed'),anon:f.id&&S.responses.some(d=>(d.f||{})[f.id])?!!f.anon:!!fd.get('anon'),...audVals(fd,f)}).then(audErr).then(r=>{if(r.error&&/anon/.test(r.error.message))r.error={message:'Anonymous forms need a quick database update first: run anon-forms.sql in Supabase.'};return r})).then(()=>{if(!f.id)notify('form',nid)})},
    onDelete:f.id?()=>W('forms',sb.from('forms').delete().eq('id',f.id)):null});
   draw();
   $('#addq').onclick=()=>{qs.push(normQ({type:'short'}));draw();$('#qb .qcard:last-child .qlabel').focus()};
@@ -945,13 +952,13 @@ function fillSheet(f){
     await W('responses',sb.from('responses').upsert({form_id:f.id,user_id:me,answers:ans,at:new Date().toISOString()}))}});
 }
 function respSheet(f){
-  if(f.anon){const qs=(f.fields||[]).map(normQ),rows=shuffleStable(S.anon.filter(a=>a.form_id===f.id),f.id),done=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>d.id),missing=S.members.filter(m=>!done.includes(m.id));
+  if(f.anon){const qs=(f.fields||[]).map(normQ),rows=shuffleStable(S.anon.filter(a=>a.form_id===f.id),f.id),done=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>d.id),missing=expectedFor(f).filter(m=>!done.includes(m.id));
     const csv=[qs.map(q=>q.label),...rows.map(r=>qs.map(q=>cellText(r.answers,q)))].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
     sheet(`Responses: ${f.title}`,`<div class="anonban sm"><b>ANONYMOUS</b><span>Answers are shown without names, in a shuffled order.</span></div><div style="overflow-x:auto"><table><thead><tr><th>#</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}</tr></thead><tbody>${rows.map((r,i)=>`<tr><td class="mut">${i+1}</td>${qs.map(q=>`<td>${esc(cellText(r.answers,q))}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
      <h3 style="margin:18px 0 6px">Submitted (${done.length})</h3><p style="margin:0" class="mut">${esc(done.map(nm).sort().join(', ')||'Nobody yet')}</p>
      <h3 style="margin:14px 0 6px">Still waiting on (${missing.length})</h3><p style="margin:0">${esc(missing.map(m=>nm(m.id)).join(', ')||'Nobody: everyone on the roster is done!')}</p>`,{wide:true,extra:`<button type="button" class="ghost" id="cpcsv">Copy as CSV</button>`});
     $('#cpcsv').onclick=async e=>{try{await navigator.clipboard.writeText(csv);e.target.textContent='Copied ✓'}catch(_){e.target.textContent='Copy failed'}};return}
-  const qs=f.fields||[],rows=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>({uid:d.id,...d.f[f.id]})),missing=S.members.filter(m=>!rows.find(r=>r.uid===m.id));
+  const qs=f.fields||[],rows=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>({uid:d.id,...d.f[f.id]})),missing=expectedFor(f).filter(m=>!rows.find(r=>r.uid===m.id));
   const csv=[['Name',...qs.map(q=>q.label),'Submitted'],...rows.map(r=>[nm(r.uid),...qs.map(q=>cellText(r.a,normQ(q))),r.at||''])].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
   sheet(`Responses: ${f.title}`,`<div style="overflow-x:auto"><table><thead><tr><th>Name</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}${qs.length?'':'<th>Done</th>'}</tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(nm(r.uid))}</td>${qs.map(q=>`<td>${esc(cellText(r.a,normQ(q)))}</td>`).join('')}${qs.length?'':'<td class="done">✓</td>'}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
    <h3 style="margin:18px 0 6px">Still waiting on (${missing.length})</h3><p style="margin:0">${esc(missing.map(m=>nm(m.id)).join(', ')||'Nobody: everyone on the roster is done!')}</p>`,{wide:true,extra:`<button type="button" class="ghost" id="cpcsv">Copy as CSV</button>`});
@@ -965,8 +972,8 @@ function elSheet(e={}){
    <label class="fo"><input type="radio" name="mode" value="interest" ${mode==='interest'?'checked':''}><span><b>Interest sign-up sheet</b><span class="small mut" style="display:block">Members tap to add their name to a list everyone can see.</span></span></label>
    <label class="fo"><input type="radio" name="mode" value="video" ${mode==='video'?'checked':''}><span><b>Open video submissions</b><span class="small mut" style="display:block">Candidates post a link to a speech video, plus a written statement.</span></span></label>`+
    (()=>{const d=e.deadline?new Date(e.deadline):null;return `<div class="two">${fld('Deadline (optional)','dl_d',d?ymd(d):'','date')}${fld('Time','dl_t',d?`${pad(d.getHours())}:${pad(d.getMinutes())}`:'23:59','time')}</div><p class="help">After the deadline, sign-ups close and it leaves everyone's Home to-dos.</p>`})()+
-   chk('Open (members can sign up / submit)','open',e.id?e.open:true)+(e.id?'<p class="help">Switching type keeps everyone already on the list.</p>':''),
-  {onSubmit:fd=>{const nid=e.id||uuid();return W('elections',sb.from('elections').upsert({id:nid,position:gv(fd,'position'),descr:gv(fd,'desc'),mode:gv(fd,'mode')||'interest',open:!!fd.get('open'),deadline:gv(fd,'dl_d')?new Date(`${gv(fd,'dl_d')}T${gv(fd,'dl_t')||'23:59'}`).toISOString():null}).then(r=>{if(r.error&&/mode|deadline/.test(r.error.message))r.error={message:'Elections need a quick database update first: run elections-update.sql in Supabase.'};return r})).then(()=>{if(!e.id)notify('election',nid)})},
+   audChk(e)+chk('Open (members can sign up / submit)','open',e.id?e.open:true)+(e.id?'<p class="help">Switching type keeps everyone already on the list.</p>':''),
+  {onSubmit:fd=>{const nid=e.id||uuid();return W('elections',sb.from('elections').upsert({id:nid,position:gv(fd,'position'),descr:gv(fd,'desc'),mode:gv(fd,'mode')||'interest',open:!!fd.get('open'),deadline:gv(fd,'dl_d')?new Date(`${gv(fd,'dl_d')}T${gv(fd,'dl_t')||'23:59'}`).toISOString():null,...audVals(fd,e)}).then(audErr).then(r=>{if(r.error&&/mode|deadline/.test(r.error.message))r.error={message:'Elections need a quick database update first: run elections-update.sql in Supabase.'};return r})).then(()=>{if(!e.id)notify('election',nid)})},
    onDelete:e.id?()=>W('elections',sb.from('elections').delete().eq('id',e.id)):null});
 }
 function runSheet(e){
@@ -979,19 +986,19 @@ function runSheet(e){
   if(c.at)$('#shdel').textContent='Withdraw';
 }
 function pollSheet(p={}){
-  if(p.id){sheet('Edit poll',fld('Title','title',p.title,'text','required')+chk('Closed (no more responses)','closed',p.closed)+`<p class="help">Days and times are fixed once a poll launches, so answers stay put.</p>`,
-    {onSubmit:fd=>W('polls',sb.from('polls').update({title:gv(fd,'title'),closed:!!fd.get('closed')}).eq('id',p.id)),onDelete:async()=>{await W('polls',sb.from('polls').delete().eq('id',p.id));location.hash='when'}});return}
+  if(p.id){sheet('Edit poll',fld('Title','title',p.title,'text','required')+audChk(p)+chk('Closed (no more responses)','closed',p.closed)+`<p class="help">Days and times are fixed once a poll launches, so answers stay put.</p>`,
+    {onSubmit:fd=>W('polls',sb.from('polls').update({title:gv(fd,'title'),closed:!!fd.get('closed'),...audVals(fd,p)}).eq('id',p.id).then(audErr)),onDelete:async()=>{await W('polls',sb.from('polls').delete().eq('id',p.id));location.hash='when'}});return}
   let mode='dates';const picked=new Set();const cm=new Date();cm.setDate(1);
   const hrs=Array.from({length:25},(_,h)=>[String(h),h===24?'Midnight':new Date(2000,0,1,h).toLocaleTimeString([],{hour:'numeric'})]);
   sheet('Launch a poll',fld('What are we scheduling?','title','','text','required placeholder="Extra rehearsal before ICCA"')+
    `<div class="mode"><button type="button" data-m="dates" class="on">Specific dates</button><button type="button" data-m="week">Days of the week</button></div>
    <div id="dtSec"><div class="cal" id="cal"></div><p class="help" id="dtn">Tap dates to include them (up to 21).</p></div>
    <div id="wkSec" hidden><div class="wk">${WEEK.map(d=>`<label><input type="checkbox" name="wk" value="${d}" ${['Sat','Sun'].includes(d)?'':'checked'}><span>${d}</span></label>`).join('')}</div><p class="help">For general, recurring availability: no specific dates.</p></div>
-   <div class="two">${sel('Earliest time','fromH',hrs.slice(0,24),'9')}${sel('Latest time','toH',hrs.slice(1),'22')}</div>`,
+   <div class="two">${sel('Earliest time','fromH',hrs.slice(0,24),'9')}${sel('Latest time','toH',hrs.slice(1),'22')}</div>`+audChk({}),
   {submit:'Launch',onSubmit:async fd=>{const fh=+gv(fd,'fromH'),th=+gv(fd,'toH');if(th<=fh)throw{message:'The latest time must be after the earliest.'};
      const cols=mode==='week'?WEEK.filter(d=>fd.getAll('wk').includes(d)):[...picked].sort();
      if(!cols.length)throw{message:mode==='week'?'Pick at least one day.':'Tap at least one date.'};if(cols.length>21)throw{message:'Pick 21 dates or fewer.'};
-     const id=uuid();await W('polls',sb.from('polls').insert({id,title:gv(fd,'title'),mode,cols,from_h:fh,to_h:th,by:me}));notify('poll',id);location.hash='poll-'+id}});
+     const id=uuid();await W('polls',sb.from('polls').insert({id,title:gv(fd,'title'),mode,cols,from_h:fh,to_h:th,by:me,...audVals(fd,{})}).then(audErr));notify('poll',id);location.hash='poll-'+id}});
   const drawCal=()=>{const y=cm.getFullYear(),m=cm.getMonth(),first=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate();
     let g=WEEK.map(d=>`<div class="dw">${d[0]}</div>`).join('')+'<div></div>'.repeat(first);
     for(let d=1;d<=n;d++){const k=ymd(new Date(y,m,d));g+=`<button type="button" class="d ${picked.has(k)?'on':''} ${k<today()?'past':''}" data-d="${k}" aria-pressed="${picked.has(k)}">${d}</button>`}
@@ -1049,7 +1056,7 @@ function membersSheet(){
   const canSt=a=>a.title!=='President'&&a.email!==myEmail&&(isPrez||(!a.title&&!a.is_officer));
   const ord={active:0,abroad:1,inactive:2,alumni:3};al.sort((a,b)=>(ord[a.status||'active']-ord[b.status||'active'])||a.name.localeCompare(b.name));
   sheet('Members',`<p class="help" style="margin-top:0">Only these ${al.length} Vanderbilt emails can sign in to HNub. Add new members after auditions, and remove people who have left or graduated. Removing someone signs them out of HNub and stops their notifications.${isPrez?'':' Only the President can change or remove board members.'}</p>
-   <details class="sthelp"><summary class="small">What do Abroad, Inactive and Alumni do?</summary><ul class="small mut"><li><b>Abroad</b> and <b>Inactive</b>: still in HNub and still get announcements and forms, but they're left out of attendance, rehearsal reminders and the Fun Wheel.</li><li><b>Alumni</b>: see the alumni version of HNub: shows and socials, the repertoire, photos, people, the Family Tree, and announcements you mark “Also show to alumni.” They lose any board title.</li></ul></details>
+   <details class="sthelp"><summary class="small">What do Abroad, Inactive and Alumni do?</summary><ul class="small mut"><li><b>Abroad</b>: can still open HNub, but get no notifications or to-dos, except forms, polls, elections, announcements and events where you tick “Also include Abroad members.” Left out of attendance and the Fun Wheel.</li><li><b>Inactive</b>: can still open HNub, but never get notifications or to-dos, and aren't counted on anything.</li><li><b>Alumni</b>: see the alumni version of HNub: shows and socials, the repertoire, photos, people, the Family Tree, and announcements you tick “Also show to alumni.” They're only notified when you tick that box. They lose any board title.</li></ul></details>
    <div class="mlist">${al.map(a=>`<div class="mrow"><div style="flex:1;min-width:0"><b>${esc(a.name)}</b>${a.title?` <span class="small" style="color:var(--cy)">${esc(a.title)}</span>`:''}<div class="small mut" style="overflow-wrap:anywhere">${esc(a.email)}${a.joined?'':' · <span style="color:var(--warn)">hasn\'t signed up yet</span>'}</div></div><div class="mact">${canSt(a)?`<select data-status="${esc(a.email)}" aria-label="Status for ${esc(a.name)}">${Object.entries(MSTATUS).map(([k,l])=>`<option value="${k}" ${(a.status||'active')===k?'selected':''}>${l}</option>`).join('')}</select>`:stTag(a.status)}${canRm(a)?`<button type="button" class="ghost small danger" data-act="rmMember" data-email="${esc(a.email)}">Remove</button>`:''}</div></div>`).join('')}</div>
    <h4 style="margin:20px 0 0">Add a member</h4>`+fld('Full name','name','','text','placeholder="First Last" autocomplete="off"')+fld('Vanderbilt email','email','','email','placeholder="first.last@vanderbilt.edu" autocomplete="off" autocapitalize="off"')+`<p class="help">They'll be a Member. ${isPrez?'Give them a title in Officers &amp; leadership.':'The President can give them a title.'} Then send them the HNub link so they can create a password.</p>`,
   {submit:'Add member',onSubmit:async fd=>{
@@ -1097,7 +1104,7 @@ function whoSheet(ev){
   sheet(ev.title,[['yes','Going'],['maybe','Maybe'],['no',"Can't make it"]].map(([k,l])=>`<h3 style="margin:14px 0 4px">${l} (${by[k].length})</h3><p style="margin:0" class="mut">${esc(by[k].map(id=>nm(id)).sort().join(', ')||'Nobody yet')}</p>`).join(''));
 }
 function attSheet(ev){
-  const ms=[...S.members].sort(byName);
+  const ms=[...S.active].sort(byName);
   const cur=uid=>(docOf('att',uid).e||{})[ev.id];
   sheet(`Attendance: ${ev.title}`,`<p class="small mut" style="margin-top:0">${esc(fmtDay(ev.date))} · taps save instantly.</p>`+(ms.length?ms.map(m=>`<div class="attrow"><b>${esc(nm(m.id))} ${nick(m.id)}${(()=>{const c=S.conf.find(c=>c.user_id===m.id&&c.event_id===ev.id&&c.status==='approved');return c?` <span class="st st-approved">${esc(KIND[c.kind])}</span>`:''})()}</b><span class="seg">${ATT.map(([k,l])=>`<button type="button" data-act="mark" data-id="${esc(ev.id)}" data-u="${esc(m.id)}" data-v="${k}" class="${cur(m.id)===k?'on':''}">${l}</button>`).join(' ')}</span></div>`).join(''):empty('Nobody is on the roster yet.')),
   {extra:ms.length?`<button type="button" class="ghost" id="allp">Mark the rest present</button><span class="small mut">(approved absences become Excused)</span>`:''});
