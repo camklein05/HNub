@@ -298,6 +298,16 @@ fieldset.fq{border:0;padding:0;margin:14px 0 0}fieldset.fq legend{font-weight:50
 .anonban b{display:block;font:800 22px/1.15 "Inter Tight",sans-serif;letter-spacing:.01em;color:var(--ink);margin-bottom:4px}
 .anonban span{font-size:14.5px;color:#d4d4d8}.anonban.sm b{font-size:16px}
 .tag.anon{color:var(--mg);border-color:rgba(255,63,200,.45)}
+.scale{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:10px 0 4px}
+.scale::before{content:"";position:absolute;left:10%;right:10%;top:13px;height:2px;background:linear-gradient(90deg,var(--bad),var(--line) 50%,var(--cy))}
+.scale label{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;text-align:center;padding:0 2px}
+.scale input{position:absolute;opacity:0}
+.scale i{width:28px;height:28px;border-radius:50%;background:var(--bg);border:2px solid var(--mut);display:block;transition:transform .12s}
+.scale label:hover i{border-color:var(--ink)}
+.scale input:checked+i{background:var(--cy);border-color:var(--cy);transform:scale(1.15);box-shadow:0 0 0 4px rgba(43,228,238,.2)}
+.scale input:focus-visible+i{outline:2px solid var(--cy);outline-offset:3px}
+.scale span{font-size:12.5px;line-height:1.2;color:#d4d4d8}.scale input:checked~span{color:var(--ink);font-weight:600}
+@media(max-width:420px){.scale span{font-size:11px}}
 .trow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.trow b{width:120px;font-weight:600;font-size:14px}.trow .tname{flex:1;min-width:120px;overflow-wrap:anywhere}
 .follow{position:sticky;top:0;z-index:1;background:var(--s1);margin:0 0 10px;padding:4px 0 8px;align-items:center}
 body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh - 124px)}body.playing .pdfv{height:calc(100vh - 330px);min-height:260px}
@@ -310,9 +320,9 @@ body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh -
 <div id="gtip" hidden role="tooltip"></div>
 <div id="drop" hidden><div><b>Drop to add photos</b><span>Photos or whole folders. They all go into the slideshow.</span></div></div>
 <input type="file" id="pf" accept="image/*" multiple hidden>
-<script src="config.js?v=1796707290"></script>
+<script src="config.js?v=1796707400"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script type="module" src="https://cdn.jsdelivr.net/npm/emoji-picker-element@1.29.1/index.js"></script>
-<script src="app.js?v=1796707290"></script>
+<script src="app.js?v=1796707400"></script>
 </body>
 </html>

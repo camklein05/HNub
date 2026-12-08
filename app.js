@@ -611,7 +611,8 @@ function annSheet(a={}){
   {submit:a.id?'Save':'Post',onSubmit:fd=>W('announcements',sb.from('announcements').upsert({id:a.id||uuid(),title:gv(fd,'title'),body:gv(fd,'body'),pinned:!!fd.get('pinned'),by:a.by||me})),
    onDelete:a.id?()=>W('announcements',sb.from('announcements').delete().eq('id',a.id)):null});
 }
-const QTYPES=[['short','Short answer'],['long','Paragraph'],['choice','Multiple choice'],['checks','Checkboxes'],['yesno','Yes / No'],['date','Date']];
+const QTYPES=[['short','Short answer'],['long','Paragraph'],['choice','Multiple choice'],['checks','Checkboxes'],['yesno','Yes / No'],['scale','Agree / disagree scale'],['date','Date']];
+const SCALE=['Strongly Disagree','Disagree','Neutral','Agree','Strongly Agree'];
 const hasOpts=t=>t==='choice'||t==='checks';
 const normQ=q=>({id:q.id||'q'+uuid().slice(0,8),label:q.label||'',type:q.type||(q.opts?'choice':'long'),opts:q.opts||[],required:!!q.required});
 const shuffleStable=(a,seed)=>{let h=0;for(const ch of String(seed))h=(h*31+ch.charCodeAt(0))|0;return [...a].map(x=>{let k=h;for(const ch of String(x.id))k=(k*33+ch.charCodeAt(0))|0;return [k,x]}).sort((p,q)=>p[0]-q[0]).map(p=>p[1])};
@@ -621,7 +622,7 @@ function formSheet(f={}){
   const qCard=(q,k)=>`<div class="qcard" data-k="${k}">
     <div class="qtop"><span class="qn">${k+1}</span><input class="qlabel" data-f="label" value="${esc(q.label)}" placeholder="Question" aria-label="Question ${k+1}">
       <select data-f="type" aria-label="Answer type">${QTYPES.map(([v,l])=>`<option value="${v}" ${q.type===v?'selected':''}>${l}</option>`).join('')}</select></div>
-    ${hasOpts(q.type)?`<div class="qopts">${q.opts.map((o,n)=>`<div class="qopt"><span class="qmark ${q.type==='checks'?'sq':''}"></span><input data-o="${n}" value="${esc(o)}" placeholder="Option ${n+1}" aria-label="Option ${n+1}"><button type="button" class="x sm" data-qa="delopt" data-o="${n}" aria-label="Remove option">×</button></div>`).join('')}<button type="button" class="link small" data-qa="addopt">+ Add option</button></div>`:''}
+    ${q.type==='scale'?`<div class="qopts small mut">${SCALE.join(' · ')}</div>`:''}${hasOpts(q.type)?`<div class="qopts">${q.opts.map((o,n)=>`<div class="qopt"><span class="qmark ${q.type==='checks'?'sq':''}"></span><input data-o="${n}" value="${esc(o)}" placeholder="Option ${n+1}" aria-label="Option ${n+1}"><button type="button" class="x sm" data-qa="delopt" data-o="${n}" aria-label="Remove option">×</button></div>`).join('')}<button type="button" class="link small" data-qa="addopt">+ Add option</button></div>`:''}
     <div class="qbot"><label class="sw"><input type="checkbox" data-f="required" ${q.required?'checked':''}><span></span>Required</label><span class="sp"></span>
       <button type="button" class="ghost small" data-qa="up" ${k?'':'disabled'} aria-label="Move up">↑</button><button type="button" class="ghost small" data-qa="down" ${k<qs.length-1?'':'disabled'} aria-label="Move down">↓</button><button type="button" class="ghost small danger" data-qa="del">Delete</button></div></div>`;
   const draw=()=>{$('#qb').innerHTML=qs.length?qs.map(qCard).join(''):`<div class="empty small">No questions: members will just tick “I've done this.” Add questions to collect answers.</div>`};
@@ -654,6 +655,7 @@ function fillSheet(f){
     if(q.type==='short')return `<label class="f">${lab(q)}<input name="${q.id}" value="${esc(ansText(v))}" ${q.required?'data-req':''}></label>`;
     if(q.type==='date')return `<label class="f">${lab(q)}<input type="date" name="${q.id}" value="${esc(ansText(v))}" ${q.required?'data-req':''}></label>`;
     if(q.type==='long')return `<label class="f">${lab(q)}<textarea name="${q.id}" style="min-height:70px" ${q.required?'data-req':''}>${esc(ansText(v))}</textarea></label>`;
+    if(q.type==='scale')return `<fieldset class="fq" ${q.required?'data-req':''} data-q="${q.id}"><legend>${lab(q)}</legend><div class="scale">${SCALE.map((o,n)=>`<label class="sp${n}"><input type="radio" name="${q.id}" value="${esc(o)}" ${v===o?'checked':''}><i></i><span>${esc(o)}</span></label>`).join('')}</div></fieldset>`;
     const opts=q.type==='yesno'?['Yes','No']:q.opts,multi=q.type==='checks',sel=new Set(Array.isArray(v)?v:[v]);
     return `<fieldset class="fq" ${q.required?'data-req':''} data-q="${q.id}"><legend>${lab(q)}</legend>${opts.map(o=>`<label class="fo"><input type="${multi?'checkbox':'radio'}" name="${q.id}" value="${esc(o)}" ${sel.has(o)?'checked':''}>${esc(o)}</label>`).join('')}</fieldset>`};
   if(f.anon&&r.at){sheet(f.title,`<div class="anonban"><b>ANONYMOUS FORM</b><span>You've already submitted this form. Anonymous answers can't be edited, because nothing links them to you.</span></div>`);return}
