@@ -1,0 +1,519 @@
+// hNub: Harmonic Notion's hub. Data, login and photos live in Supabase.
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const okUrl=u=>/^https:\/\//i.test(u||'')?u:'';
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const today=()=>ymd(new Date());
+const pDate=s=>{const [y,m,d]=String(s||'').split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
+const fmtHM=s=>{if(!s)return'';const [h,m]=s.split(':').map(Number);return new Date(2000,0,1,h,m).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})};
+const fmtDay=s=>pDate(s).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});
+const PARTS=[['S1','Soprano 1'],['S2','Soprano 2'],['A1','Alto 1'],['A2','Alto 2'],['T1','Tenor 1'],['T2','Tenor 2'],['Bari','Baritone'],['Bass','Bass'],['VP','Vocal percussion']];
+const PN=Object.fromEntries(PARTS);
+const TYPES={rehearsal:'Rehearsal',gig:'Gig',social:'Social',other:'Other'};
+const STAT={learning:'Learning',ready:'Performance-ready',retired:'Retired'};
+const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const ATT=[['p','Present'],['l','Late'],['x','Excused'],['a','Absent']];
+const uuid=()=>crypto.randomUUID();
+
+const CFG=window.HNUB||{};
+const sb=(CFG.url&&CFG.key&&window.supabase)?window.supabase.createClient(CFG.url,CFG.key):null;
+
+let me=null,myEmail='',admin=false,lead=false,painting=false,authMode='in',recovering=false;
+let songF='all',songQ='',faqQ='',curPoll=null,selCell=null,showAllUp=false;
+const R={};
+const S={settings:{},members:[],events:[],songs:[],ann:[],forms:[],elections:[],polls:[],rsvps:[],responses:[],cands:[],avail:[],att:[],faq:[],ask:[],photos:[],tree:[]};
+const names={};let status='';
+
+const nm=id=>names[id]||(id===me?'You':'A member');
+const mem=id=>S.members.find(m=>m.id===id);
+const docOf=(k,id)=>S[k].find(d=>d.id===id)||{};
+const myDoc=k=>docOf(k,me);
+const myRsvp=eid=>(myDoc('rsvps').e||{})[eid];
+const myResp=fid=>(myDoc('responses').f||{})[fid];
+const myAvail=pid=>(myDoc('avail').p||{})[pid]||[];
+const canLead=()=>lead;
+const errMsg=e=>{const m=String(e?.message||'');if(e?.code==='42501'||/row-level security|permission/i.test(m))return"You don't have permission to change that. Ask an officer.";return m||'Something went wrong. Try again.'};
+const byName=(a,b)=>nm(a.id).localeCompare(nm(b.id));
+let tt=0;function toast(t,ms=3500){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(tt);if(ms)tt=setTimeout(()=>el.hidden=true,ms)}
+function empty(t){return `<div class="empty">${esc(t)}</div>`}
+function upcoming(){return S.events.filter(e=>e.date>=today()).sort((a,b)=>(a.date+(a.start||'')).localeCompare(b.date+(b.start||'')))}
+function counts(eid){const c={yes:0,maybe:0,no:0};for(const r of S.rsvps){const v=(r.e||{})[eid];if(v)c[v]++}return c}
+
+/* ---------- data ---------- */
+const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree'];
+async function run(p){const {error}=await p;if(error)throw error}
+async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='photos')signPhotos();sched()}
+async function W(t,p){await run(p);await load(t)}
+const groupBy=(rows,key,val)=>{const m={};for(const r of rows||[]){(m[r.user_id]||(m[r.user_id]={id:r.user_id,[key]:{}}))[key][val(r).k]=val(r).v}return Object.values(m)};
+function derive(){
+  const al=R.allowed||[],pr=R.profiles||[];
+  const alBy=Object.fromEntries(al.map(a=>[a.email,a]));
+  for(const p of pr)names[p.id]=p.name||alBy[p.email]?.name||'';
+  const mine=alBy[myEmail];admin=!!mine?.is_officer;lead=['President','Vice President'].includes(mine?.title);
+  const idOf=title=>pr.find(p=>alBy[p.email]?.title===title)?.id||'';
+  S.settings={president:idOf('President'),vp:idOf('Vice President')};
+  S.members=pr.filter(p=>p.part).map(p=>({id:p.id,part:p.part,role:p.role,phone:p.phone,email:p.email}));
+  S.events=(R.events||[]).map(e=>({id:e.id,title:e.title,type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes}));
+  S.rsvps=groupBy(R.rsvps,'e',r=>({k:r.event_id,v:r.status}));
+  S.att=groupBy(R.attendance,'e',r=>({k:r.event_id,v:r.status}));
+  S.songs=R.songs||[];
+  S.ann=(R.announcements||[]).map(a=>({...a,at:a.created_at}));
+  S.forms=(R.forms||[]).map(f=>({...f,desc:f.descr,at:f.created_at}));
+  S.responses=groupBy(R.responses,'f',r=>({k:r.form_id,v:{a:r.answers||{},at:r.at}}));
+  S.elections=(R.elections||[]).map(e=>({...e,desc:e.descr}));
+  S.cands=groupBy(R.candidates,'r',r=>({k:r.election_id,v:{link:r.link,statement:r.statement,at:r.at}}));
+  S.polls=(R.polls||[]).map(p=>({...p,fromH:p.from_h,toH:p.to_h,at:p.created_at}));
+  S.avail=groupBy(R.availability,'p',r=>({k:r.poll_id,v:r.slots||[]}));
+  S.faq=R.faq||[];S.ask=(R.questions||[]).map(q=>({...q,at:q.created_at}));
+  S.photos=(R.photos||[]).map(p=>({...p,at:p.created_at}));S.tree=R.tree||[];
+}
+
+/* ---------- render ---------- */
+let rq=0;function sched(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!painting)render()})}
+function route(){const h=location.hash.slice(1)||'home';if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
+function render(){
+  const out=!me||recovering;
+  document.body.classList.toggle('signedout',out);
+  if(!sb){$('#view').innerHTML=setupView();drawHero(false);return}
+  if(out){drawHero(false);$('#view').innerHTML=authView();return}
+  if(R.allowed&&!R.allowed.length){drawHero(false);$('#view').innerHTML=`<div class="auth"><img src="hn-mark.png" alt="" style="width:110px"><h1>Members only</h1><p class="mut">${esc(myEmail)} isn't on the Harmonic Notion list. Ask an officer to add you.</p><button class="ghost" data-act="signout">Sign out</button></div>`;return}
+  const r=route();
+  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(r==='poll'?'when':r)));
+  $('#setbtn').hidden=!admin;
+  const on=document.querySelector('#tabs a.on'),tb=$('#tabs');if(on&&tb.scrollWidth>tb.clientWidth&&(on.offsetLeft<tb.scrollLeft||on.offsetLeft+on.offsetWidth>tb.scrollLeft+tb.clientWidth))tb.scrollLeft=on.offsetLeft-16;
+  drawHero(r==='home');
+  const v={home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
+  let top=status?`<div class="note">${esc(status)}</div>`:'';
+  if(R.profiles&&!mem(me)&&r!=='people')top+=`<div class="note"><span style="flex:1">Welcome to hNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Tell the group which part you sing.</span><button class="btn" data-act="editMe">Set my voice part</button></div>`;
+  const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
+  if(r==='music')drawSongs();if(r==='faq')drawFaq();
+}
+window.addEventListener('hashchange',()=>{selCell=null;closeSheet();render();scrollTo(0,0)});
+const addBtn=(act,label,ok=admin)=>ok?`<button class="ghost" data-act="${act}">+ ${esc(label)}</button>`:'';
+const head=(t,btns='')=>`<div class="hd"><h1>${esc(t)}</h1><span class="sp"></span>${btns}</div>`;
+
+function setupView(){return `<div class="auth"><img src="hn-mark.png" alt="" style="width:110px"><h1>Almost there</h1><p class="mut">hNub isn't connected to its database yet. Add the Supabase project URL and key to config.js.</p></div>`}
+function authView(){
+  if(recovering)return `<form class="auth" id="authf"><img src="wordmark.png" alt="Harmonic Notion" style="width:200px"><h1>New password</h1>
+   <label class="f">New password<input name="pw" type="password" autocomplete="new-password" minlength="8" required></label>
+   <button class="btn wide">Save password</button><p class="err" id="autherr" role="alert"></p></form>`;
+  const t={in:['Sign in','Sign in'],up:['Create your account','Create account'],reset:['Reset password','Email me a reset link']}[authMode];
+  return `<form class="auth" id="authf" novalidate><img src="wordmark.png" alt="Harmonic Notion" style="width:220px"><h1>${t[0]}</h1>
+  ${authMode==='up'?'<p class="mut small" style="margin:0">Use your Vanderbilt email and choose a password.</p>':''}
+  <label class="f">Vanderbilt email<input name="email" type="email" autocomplete="email" required placeholder="first.m.last@vanderbilt.edu"></label>
+  ${authMode!=='reset'?`<label class="f">Password<input name="pw" type="password" autocomplete="${authMode==='up'?'new-password':'current-password'}" required></label>`:''}
+  ${authMode==='up'?'<label class="f">Confirm password<input name="pw2" type="password" autocomplete="new-password" required></label><p class="help">At least 8 characters.</p>':''}
+  <button class="btn wide">${t[1]}</button><p class="err" id="autherr" role="alert"></p>
+  <div class="authlinks">${authMode!=='in'?'<button type="button" class="link" data-auth="in">Back to sign in</button>':'<button type="button" class="link" data-auth="up">First time? Create your account</button><button type="button" class="link" data-auth="reset">Forgot password?</button>'}</div></form>`;
+}
+document.addEventListener('submit',async e=>{
+  if(e.target.id!=='authf')return;e.preventDefault();
+  const f=e.target,fd=new FormData(f),err=$('#autherr'),b=f.querySelector('.btn');
+  const email=String(fd.get('email')||'').trim().toLowerCase(),pw=String(fd.get('pw')||'');
+  err.textContent='';b.disabled=true;
+  try{
+    if(recovering){if(pw.length<8)throw{message:'Use at least 8 characters.'};await run(sb.auth.updateUser({password:pw}));recovering=false;toast('Password updated ✓');start();render();return}
+    if(!email)throw{message:'Enter your email.'};
+    if(authMode==='reset'){await run(sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname}));err.style.color='var(--cy)';err.textContent='If that email is on the list, a reset link is on its way.';return}
+    if(!pw)throw{message:'Enter your password.'};
+    if(authMode==='up'){
+      if(pw.length<8)throw{message:'Use at least 8 characters.'};if(pw!==fd.get('pw2'))throw{message:"The passwords don't match."};
+      const {data,error}=await sb.auth.signUp({email,password:pw});
+      if(error)throw /database error|not_allowed|saving new user/i.test(error.message)?{message:"That email isn't on the Harmonic Notion list. Check the spelling, or ask an officer."}:/already registered|already exists/i.test(error.message)?{message:'You already have an account: sign in instead.'}:error;
+      if(!data.session){err.style.color='var(--cy)';err.textContent='Check your email to confirm your account, then sign in.';return}
+    }else{
+      const {error}=await sb.auth.signInWithPassword({email,password:pw});
+      if(error)throw /invalid login/i.test(error.message)?{message:"That email and password don't match. First time here? Create your account."}:error;
+    }
+  }catch(x){err.style.color='';err.textContent=x?.message||'Something went wrong.'}finally{b.disabled=false}
+});
+
+/* ---------- hero slideshow ---------- */
+const purl={};
+async function signPhotos(force){
+  const need=S.photos.map(p=>p.path).filter(p=>force||!purl[p]);
+  for(let i=0;i<need.length;i+=100){const {data}=await sb.storage.from('photos').createSignedUrls(need.slice(i,i+100),7200);for(const d of data||[])if(d.signedUrl)purl[d.path]=d.signedUrl}
+  if(need.length){heroKey=null;sched()}
+}
+setInterval(()=>{if(me&&sb)signPhotos(true)},100*60*1000);
+let slides=[],si=0,heroKey=null,slTimer=0,paused=false,front='A';
+function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function drawHero(on){
+  const h=$('#hero');h.hidden=!on;if(!on){stopSlides();return}
+  const ids=S.photos.map(p=>p.path).filter(p=>purl[p]),key=[...ids].sort().join(',');
+  if(key!==heroKey){heroKey=key;slides=shuffle(ids);si=0;stopSlides();
+    const st=$('#stage');
+    if(!slides.length){st.innerHTML=`<div class="empty-hero"><img src="hn-mark.png" alt=""></div><img class="sl" id="slA" alt=""><img class="sl" id="slB" alt="">`}
+    else{st.querySelector('.empty-hero')?.remove();showSlide()}
+    $('#pp').hidden=slides.length<2;$('#dots').hidden=!slides.length;
+  }
+  if(slides.length>1&&!slTimer&&!paused)slTimer=setInterval(()=>{si=(si+1)%slides.length;showSlide()},3000);
+  const nx=upcoming()[0];
+  $('#heronext').innerHTML=nx?`<div class="k">NEXT UP · ${esc(fmtDay(nx.date).toUpperCase())}</div><div class="t">${esc(nx.title)}</div><div class="m">${esc(fmtHM(nx.start))}${nx.loc?' · '+esc(nx.loc):''}</div>`:`<div class="m">${slides.length?'':'No photos yet. Tap “Add photos” to start the slideshow.'}</div>`;
+}
+function showSlide(){
+  if(!slides.length)return;const src=purl[slides[si]];if(!src)return;
+  const a=$('#slA'),b=$('#slB'),next=front==='A'?b:a,cur=front==='A'?a:b;
+  const go=()=>{next.classList.add('show');cur.classList.remove('show');front=front==='A'?'B':'A'};
+  next.onload=go;next.src=src;if(next.complete&&next.naturalWidth)go();
+  $('#dots').textContent=`${si+1} / ${slides.length}`;
+  const nx=purl[slides[(si+1)%slides.length]];if(nx){const pre=new Image();pre.src=nx}
+}
+function stopSlides(){clearInterval(slTimer);slTimer=0}
+$('#pp').onclick=()=>{paused=!paused;$('#pp').textContent=paused?'Play':'Pause';$('#pp').setAttribute('aria-label',paused?'Play slideshow':'Pause slideshow');if(paused)stopSlides();else drawHero(true)};
+
+/* ---------- photos ---------- */
+async function shrink(f){
+  try{const bm=await createImageBitmap(f);const s=Math.min(1,1800/Math.max(bm.width,bm.height));
+    if(s===1&&f.size<1.5e6&&/jpeg|png|webp/.test(f.type))return f;
+    const c=document.createElement('canvas');c.width=Math.round(bm.width*s);c.height=Math.round(bm.height*s);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+    const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.82));if(!b)throw new Error('encode');return b}
+  catch(e){if(/jpeg|png|webp|gif/.test(f.type)&&f.size<8e6)return f;throw e}
+}
+async function uploadPhotos(files){
+  const list=[...files].filter(f=>f.type.startsWith('image/')||/\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));let ok=0,fail=0;
+  for(let i=0;i<list.length;i++){toast(`Uploading photo ${i+1} of ${list.length}…`,0);
+    try{const b=await shrink(list[i]);const ext={'image/png':'png','image/webp':'webp','image/gif':'gif'}[b.type]||'jpg';const path=`${me}/${uuid()}.${ext}`;
+      await run(sb.storage.from('photos').upload(path,b,{contentType:b.type||'image/jpeg'}));await run(sb.from('photos').insert({path,by:me}));ok++}
+    catch(e){fail++;console.warn(e)}}
+  await load('photos');
+  toast(fail?`${ok} added · ${fail} couldn't be uploaded (try JPEG or PNG)`:`${ok} photo${ok===1?'':'s'} added ✓`);
+}
+$('#pf').onchange=e=>{const f=e.target.files;if(f&&f.length)uploadPhotos(f);e.target.value=''};
+function vPhotos(){
+  const ps=[...S.photos].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+  return head('Photos',`<button class="btn" data-act="upload">+ Add photos</button>`)+`<p class="mut" style="margin:-4px 0 16px">${ps.length} photo${ps.length===1?'':'s'} · every photo here rotates through the Home slideshow. Select as many as you like at once.</p>`+
+  (ps.length?`<div class="pgrid">${ps.map(p=>`<button data-act="photo" data-id="${esc(p.id)}" aria-label="Open photo">${purl[p.path]?`<img loading="lazy" src="${esc(purl[p.path])}" alt="">`:''}</button>`).join('')}</div>`:empty('No photos yet. Add the group chat pics here.'));
+}
+function photoSheet(p){
+  sheet('Photo',`${purl[p.path]?`<img class="lb" src="${esc(purl[p.path])}" alt="">`:''}<p class="small mut">Added by ${esc(nm(p.by))}${p.at?' · '+esc(new Date(p.at).toLocaleDateString()):''}</p>`,
+  {wide:true,onDelete:(p.by===me||admin)?async()=>{await W('photos',sb.from('photos').delete().eq('id',p.id));sb.storage.from('photos').remove([p.path])}:null});
+}
+
+/* ---------- views ---------- */
+function eventCard(ev){
+  const d=pDate(ev.date),r=myRsvp(ev.id),c=counts(ev.id);
+  return `<article class="ev"><div class="when"><b>${d.toLocaleDateString([],{weekday:'short'})}</b><span>${d.getDate()}</span><i>${d.toLocaleDateString([],{month:'short'})}</i></div>
+  <div><span class="tag t-${esc(ev.type)}">${esc(TYPES[ev.type]||'Event')}</span><h3>${esc(ev.title)}</h3>
+  <p class="meta">${esc(fmtHM(ev.start))}${ev.end?' – '+esc(fmtHM(ev.end)):''}${ev.loc?' · '+esc(ev.loc):''}</p>
+  ${ev.notes?`<p style="margin:0;white-space:pre-wrap;font-size:14px">${esc(ev.notes)}</p>`:''}
+  <div class="rsvp"><span class="seg">${['yes','maybe','no'].map(v=>`<button data-act="rsvp" data-id="${esc(ev.id)}" data-v="${v}" class="${r===v?'on':''}" aria-pressed="${r===v}">${{yes:'Going',maybe:'Maybe',no:"Can't"}[v]}</button>`).join(' ')}</span>
+  <button class="link" data-act="who" data-id="${esc(ev.id)}">${c.yes} going · ${c.maybe} maybe</button>
+  ${admin?`<button class="link" data-act="editEvent" data-id="${esc(ev.id)}">Edit</button>`:''}</div></div></article>`;
+}
+function vHome(){
+  const up=upcoming(),shown=showAllUp?up:up.slice(0,4);
+  const todo=S.forms.filter(f=>!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>e.open);
+  const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
+  return `<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span>${addBtn('addEvent','Add event')}</div>
+  ${shown.length?shown.map(eventCard).join(''):empty('Nothing on the calendar yet.')}
+  ${up.length>4?`<button class="link" data-act="moreUp">${showAllUp?'Show fewer':`Show all ${up.length} upcoming`}</button>`:''}</section>
+  <section style="margin-top:0"><h2 style="margin-bottom:14px">Your to-dos</h2>
+  ${todo.map(f=>`<div class="card row"><div><b>${esc(f.title)}</b>${f.due?`<div class="small ${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</div>`:''}</div><span class="sp"></span><button class="btn" data-act="fill" data-id="${esc(f.id)}">Fill out</button></div>`).join('')}
+  ${polls.map(p=>`<div class="card row"><div><b>${esc(p.title)}</b><div class="small mut">Mark when you're free</div></div><span class="sp"></span><a class="btn" href="#poll-${esc(p.id)}">Add times</a></div>`).join('')}
+  ${els.map(e=>`<div class="card row"><div><b>Election: ${esc(e.position)}</b><div class="small mut">Watch the speeches</div></div><span class="sp"></span><a class="ghost" href="#elections">Open</a></div>`).join('')}
+  ${!todo.length&&!polls.length&&!els.length?empty("You're all caught up."):''}
+  <div class="hd" style="margin-top:28px"><h2>Announcements</h2><span class="sp"></span>${addBtn('addAnn','Post')}</div>
+  ${ann.length?ann.map(a=>`<article class="card ann">${a.pinned?'<div class="pin">PINNED</div>':''}<h3>${esc(a.title)}</h3><div class="small mut">${a.at?esc(new Date(a.at).toLocaleDateString([],{month:'short',day:'numeric'})):''}${a.by?' · '+esc(nm(a.by)):''}</div>${a.body?`<p>${esc(a.body)}</p>`:''}${admin?`<button class="link" data-act="editAnn" data-id="${esc(a.id)}">Edit</button>`:''}</article>`).join(''):empty('No announcements yet.')}</section></div>`;
+}
+function attStats(uid){const e=(docOf('att',uid).e)||{};const c={p:0,l:0,x:0,a:0};for(const id in e)if(c[e[id]]!=null&&S.events.some(v=>v.id===id))c[e[id]]++;const n=c.p+c.l+c.a;c.rate=n?Math.round((c.p+c.l)/n*100):null;return c}
+function vAtt(){
+  const past=S.events.filter(e=>e.date<=today()).sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||'')));
+  const rows=admin?[...S.members].sort(byName):(mem(me)?[mem(me)]:[]),my=attStats(me);
+  let out=head('Attendance');
+  if(!admin)out+=`<div class="card row" style="margin-bottom:22px"><div><div class="small mut">Your attendance</div><div class="big">${my.rate==null?'—':my.rate+'%'}</div></div><span class="sp"></span><div class="small mut">${my.p} present · ${my.l} late · ${my.x} excused · ${my.a} absent</div></div>`;
+  out+=`<section><h2 style="margin-bottom:10px">${admin?'Everyone':'Your record'}</h2>${rows.length?`<div class="card" style="padding:4px 8px;overflow-x:auto"><table><thead><tr><th>Name</th><th>Part</th><th class="n">Present</th><th class="n">Late</th><th class="n">Excused</th><th class="n">Absent</th><th class="n">Rate</th><th></th></tr></thead><tbody>${rows.map(m=>{const c=attStats(m.id);return `<tr><td>${esc(nm(m.id))}</td><td>${esc(m.part||'')}</td><td class="n">${c.p}</td><td class="n">${c.l}</td><td class="n">${c.x}</td><td class="n">${c.a}</td><td class="n">${c.rate==null?'—':c.rate+'%'}</td><td style="width:90px"><div class="bar"><i style="width:${c.rate||0}%"></i></div></td></tr>`}).join('')}</tbody></table></div><p class="small mut">Rate counts present and late; excused absences don't count against anyone.</p>`:empty(admin?'Nobody is on the roster yet.':'Set your voice part to appear here.')}</section>`;
+  out+=`<section><h2 style="margin-bottom:10px">Past events</h2>${past.length?past.map(e=>{const t={p:0,l:0,x:0,a:0};for(const d of S.att){const v=(d.e||{})[e.id];if(t[v]!=null)t[v]++}const mine=(myDoc('att').e||{})[e.id];
+    return `<div class="card row"><div><span class="tag t-${esc(e.type)}">${esc(TYPES[e.type]||'Event')}</span><b style="display:block">${esc(e.title)}</b><div class="small mut">${esc(fmtDay(e.date))}${admin?` · ${t.p} present · ${t.l} late · ${t.x} excused · ${t.a} absent`:mine?' · You: '+esc(Object.fromEntries(ATT)[mine]):''}</div></div><span class="sp"></span>${admin?`<button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">Take attendance</button>`:''}</div>`}).join(''):empty('Attendance shows up here once events have happened.')}</section>`;
+  return out;
+}
+function vMusic(){
+  return head('Repertoire',addBtn('addSong','Add song'))+`<input class="search" id="songq" type="search" placeholder="Search songs, arrangers, soloists" value="${esc(songQ)}" aria-label="Search songs">
+  <div class="chips">${[['all','All'],...Object.entries(STAT)].map(([k,l])=>`<button data-act="songf" data-v="${k}" class="${songF===k?'on':''}">${esc(l)}</button>`).join('')}</div><div id="songlist"></div>`;
+}
+function drawSongs(){
+  const el=$('#songlist');if(!el)return;const myPart=mem(me)?.part,q=songQ.toLowerCase();
+  const list=S.songs.filter(s=>(songF==='all'||s.status===songF)&&(!q||[s.title,s.arranger,s.soloist].join(' ').toLowerCase().includes(q))).sort((a,b)=>String(a.title).localeCompare(String(b.title)));
+  el.innerHTML=list.length?`<div class="songs">${list.map(s=>{const tr=s.tracks||{};return `<article class="card" style="margin:0"><span class="tag">${esc(STAT[s.status]||'Learning')}</span><h3>${esc(s.title)}</h3>
+  <div class="small mut">${s.arranger?'Arr. '+esc(s.arranger):''}${s.soloist?' · Solo: '+esc(s.soloist):''}</div>${s.notes?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(s.notes)}</p>`:''}
+  <div class="links">${okUrl(s.sheet)?`<a href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music</a>`:''}${PARTS.filter(([k])=>okUrl(tr[k])).map(([k])=>`<a class="${k===myPart?'mine':''}" href="${esc(tr[k])}" target="_blank" rel="noopener">${esc(k)} track</a>`).join('')}</div>
+  ${admin?`<button class="link" data-act="editSong" data-id="${esc(s.id)}">Edit</button>`:''}</article>`}).join('')}</div>`:empty(S.songs.length?'No songs match.':'No songs in the repertoire yet.');
+}
+function vPeople(){
+  const by={};for(const m of S.members)(by[m.part]||(by[m.part]=[])).push(m);
+  const lead=uid=>uid===S.settings.president?'President':uid===S.settings.vp?'Vice President':'';
+  return head('People',`<button class="ghost" data-act="editMe">Edit my profile</button><button class="ghost" data-act="signout">Sign out</button>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} set up</p>
+  ${S.members.length?PARTS.filter(([k])=>by[k]).map(([k,l])=>`<div class="part"><h3>${esc(l.toUpperCase())}</h3><div class="ppl">${by[k].sort(byName).map(m=>`<div class="person"><b>${esc(nm(m.id))}</b>${lead(m.id)||m.role?`<div class="small" style="color:var(--cy)">${esc([lead(m.id),m.role].filter(Boolean).join(' · '))}</div>`:''}<div class="small mut">${esc(m.email||'')}</div>${m.phone?`<div class="small mut">${esc(m.phone)}</div>`:''}</div>`).join('')}</div></div>`).join(''):empty('Nobody has set a voice part yet.')}`;
+}
+function vTree(){
+  const ids=new Set(S.tree.map(n=>n.id)),kids={};
+  const srt=(a,b)=>String(a.cls||'').localeCompare(String(b.cls||''))||String(a.name).localeCompare(String(b.name));
+  for(const n of S.tree){const p=ids.has(n.big)&&n.big!==n.id?n.big:'';(kids[p]||(kids[p]=[])).push(n)}
+  const seen=new Set();
+  const node=(n,root)=>{seen.add(n.id);const ch=(kids[n.id]||[]).filter(c=>!seen.has(c.id)).sort(srt);return `<li><button class="tn ${root?'root':''}" data-act="editNode" data-id="${esc(n.id)}"><b>${esc(n.name)}</b><span>${esc(n.cls||'')}</span></button>${ch.length?`<ul>${ch.map(c=>node(c)).join('')}</ul>`:''}</li>`};
+  let fams=(kids['']||[]).sort(srt).map(r=>`<div class="fam"><p class="famname">The ${esc(r.name)} line</p><div class="tree"><ul>${node(r,true)}</ul></div></div>`).join('');
+  const orphans=S.tree.filter(n=>!seen.has(n.id));if(orphans.length)fams+=orphans.map(r=>`<div class="fam"><div class="tree"><ul>${node(r,true)}</ul></div></div>`).join('');
+  return head('Family tree',`<button class="btn" data-act="addNode">+ Add someone</button>`)+`<p class="mut" style="margin:-4px 0 18px">Bigs and littles across every class, alumni included. Tap anyone to edit.</p>`+(S.tree.length?fams:empty('Start the tree: add the oldest big you know, then their littles.'));
+}
+function vForms(){
+  const fs=[...S.forms].sort((a,b)=>String(a.due||'9').localeCompare(String(b.due||'9')));
+  return head('Forms & to-dos',addBtn('addForm','New form',canLead()))+
+  (fs.length?fs.map(f=>{const r=myResp(f.id),n=S.responses.filter(d=>(d.f||{})[f.id]).length;return `<article class="card"><div class="row"><div><h3>${esc(f.title)}</h3>
+  <div class="small">${r?'<span class="done">Done ✓</span>':f.closed?'<span class="mut">Closed</span>':f.due?`<span class="${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</span>`:'<span class="mut">To do</span>'}</div></div><span class="sp"></span>
+  ${!f.closed?`<button class="${r?'ghost':'btn'}" data-act="fill" data-id="${esc(f.id)}">${r?'Edit answers':'Fill out'}</button>`:''}</div>
+  ${f.desc?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(f.desc)}</p>`:''}
+  ${admin||canLead()?`<div class="row">${admin?`<button class="link" data-act="resp" data-id="${esc(f.id)}">Responses (${n}/${S.members.length})</button>`:''}${canLead()?`<button class="link" data-act="editForm" data-id="${esc(f.id)}">Edit</button>`:''}</div>`:''}</article>`}).join(''):empty('No forms right now.'));
+}
+function vElect(){
+  const run_=id=>S.cands.filter(c=>(c.r||{})[id]).map(c=>({uid:c.id,...c.r[id]}));
+  return head('Elections',addBtn('addElection','New position'))+
+  (S.elections.length?S.elections.map(e=>{const cs=run_(e.id),mine=cs.find(c=>c.uid===me);return `<section class="card"><div class="row"><div><span class="tag ${e.open?'t-gig':''}">${e.open?'Open':'Closed'}</span><h2>${esc(e.position)}</h2></div><span class="sp"></span>
+  ${e.open?`<button class="${mine?'ghost':'btn'}" data-act="run" data-id="${esc(e.id)}">${mine?'Edit my candidacy':'Run for this'}</button>`:''}${admin?`<button class="link" data-act="editElection" data-id="${esc(e.id)}">Edit</button>`:''}</div>
+  ${e.desc?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(e.desc)}</p>`:''}
+  ${cs.length?`<div class="cands">${cs.map(c=>`<div class="cand"><b>${esc(nm(c.uid))}</b>${okUrl(c.link)?`<div><a class="btn" style="margin-top:8px" href="${esc(c.link)}" target="_blank" rel="noopener">▶ Watch speech</a></div>`:''}${c.statement?`<p>${esc(c.statement)}</p>`:''}${!okUrl(c.link)&&!c.statement?'<p class="mut small">No speech posted yet.</p>':''}${admin&&c.uid!==me?`<button class="link danger" data-act="dropCand" data-id="${esc(e.id)}" data-u="${esc(c.uid)}">Remove</button>`:''}</div>`).join('')}</div>`:`<p class="mut small">No candidates yet.</p>`}</section>`}).join(''):empty('No elections running.'));
+}
+function vFaq(){return head('FAQ',`<button class="btn" data-act="ask">Ask a question</button>`+addBtn('addFaq','Add answer'))+`<input class="search" id="faqq" type="search" placeholder="Search questions" value="${esc(faqQ)}" aria-label="Search FAQ"><div id="faqlist"></div>`}
+function drawFaq(){
+  const el=$('#faqlist');if(!el)return;const q=faqQ.toLowerCase();
+  const list=S.faq.filter(f=>!q||(f.q+' '+f.a).toLowerCase().includes(q)).sort((a,b)=>String(a.q).localeCompare(String(b.q)));
+  const pend=[...S.ask].sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
+  el.innerHTML=(list.length?list.map(f=>`<details class="q"><summary>${esc(f.q)}</summary><div class="a">${esc(f.a)}${admin?`<div><button class="link" data-act="editFaq" data-id="${esc(f.id)}">Edit</button></div>`:''}</div></details>`).join(''):empty(S.faq.length?'No questions match.':'No answered questions yet.'))+
+  (pend.length?`<h2 style="margin:28px 0 10px">Waiting for an answer (${pend.length})</h2>${pend.map(a=>`<div class="card row"><span style="flex:1">${esc(a.q)}</span>${admin?`<button class="ghost" data-act="answer" data-id="${esc(a.id)}">Answer</button>`:a.by===me?'<span class="small mut">You asked</span>':''}</div>`).join('')}`:'');
+}
+function vWhen(){
+  const ps=[...S.polls].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+  return head('Find a time',addBtn('addPoll','Launch a poll',canLead()))+`<p class="mut" style="margin:-4px 0 16px">Everyone paints when they're free; the grid lights up where the group overlaps.${canLead()?'':' Only the President or Vice President can launch a poll.'}</p>`+
+  (ps.length?ps.map(p=>{const n=S.avail.filter(d=>((d.p||{})[p.id]||[]).length).length;return `<a class="card row" style="text-decoration:none;color:inherit" href="#poll-${esc(p.id)}"><div><b>${esc(p.title)}</b><div class="small mut">${p.mode==='week'?'Weekly · '+esc((p.cols||[]).join(', ')):esc((p.cols||[]).length+' dates')} · ${n} responded${p.closed?' · closed':''}</div></div><span class="sp"></span><span class="${myAvail(p.id).length?'done':'due'} small">${myAvail(p.id).length?'Responded ✓':'Add your times'}</span></a>`}).join(''):empty('No polls yet.'));
+}
+const colHead=(p,c)=>p.mode==='week'?esc(c):(()=>{const x=pDate(c);return `${esc(x.toLocaleDateString([],{weekday:'short'}))}<br>${esc(x.toLocaleDateString([],{month:'numeric',day:'numeric'}))}`})();
+const colName=(p,c)=>p.mode==='week'?({Mon:'Mondays',Tue:'Tuesdays',Wed:'Wednesdays',Thu:'Thursdays',Fri:'Fridays',Sat:'Saturdays',Sun:'Sundays'}[c]||c):fmtDay(c);
+const slotLabel=(p,s)=>{const m=p.fromH*60+s*30;return new Date(2000,0,1,Math.floor(m/60),m%60).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})};
+function gridHTML(p,id,cellFn){
+  const cols=p.cols||[],per=Math.max(1,(p.toH-p.fromH)*2);
+  let h=`<div class="g" id="${id}" style="grid-template-columns:56px repeat(${cols.length},minmax(40px,1fr))"><div></div>${cols.map(c=>`<div class="h">${colHead(p,c)}</div>`).join('')}`;
+  for(let s=0;s<per;s++){h+=`<div class="t">${s%2?'':esc(slotLabel(p,s))}</div>`;for(let d=0;d<cols.length;d++)h+=cellFn(d*per+s,s)}
+  return h+'</div>';
+}
+function vPoll(){
+  const p=S.polls.find(x=>x.id===curPoll);if(!p)return `<a href="#when" class="link">← All polls</a>`+empty(R.polls?'That poll was removed.':'Loading poll…');
+  const cols=p.cols||[],per=Math.max(1,(p.toH-p.fromH)*2),mine=new Set(myAvail(p.id));
+  const resp=S.avail.map(d=>({uid:d.id,s:new Set((d.p||{})[p.id]||[])})).filter(r=>r.s.size),N=resp.length;
+  const cnt=i=>resp.filter(r=>r.s.has(i)).length,lab=i=>`${colName(p,cols[Math.floor(i/per)])}, ${slotLabel(p,i%per)}`;
+  const best=[];for(let i=0;i<cols.length*per;i++){const c=cnt(i);if(c)best.push([i,c])}best.sort((a,b)=>b[1]-a[1]||a[0]-b[0]);
+  const mineG=gridHTML(p,'mine',(i,s)=>`<div class="c ${mine.has(i)?'on':''} ${s%2?'':'hr'}" data-i="${i}" title="${esc(lab(i))}"></div>`);
+  const grpG=gridHTML(p,'group',(i,s)=>{const c=cnt(i),pc=N?Math.round(c/N*100):0;return `<div class="c ${s%2?'':'hr'} ${selCell===i?'sel':''}" data-i="${i}" style="background:color-mix(in srgb,var(--cy) ${pc}%,var(--s2))" title="${c}/${N}"></div>`});
+  let who=`<p class="small mut">Tap a square to see who's free.</p>`;
+  if(selCell!=null){const y=resp.filter(r=>r.s.has(selCell)).map(r=>nm(r.uid)),n=resp.filter(r=>!r.s.has(selCell)).map(r=>nm(r.uid));who=`<div class="who"><b>${esc(lab(selCell))}</b><div><span class="done">Free (${y.length}):</span> ${esc(y.join(', ')||'nobody')}</div><div><span class="due">Not free (${n.length}):</span> ${esc(n.join(', ')||'nobody')}</div></div>`}
+  return `<a href="#when" class="link">← All polls</a>`+head(p.title,canLead()?`<button class="ghost" data-act="editPoll" data-id="${esc(p.id)}">Edit</button>`:'')+`<p class="mut" style="margin:-4px 0 18px">${p.mode==='week'?'General weekly availability':'Specific dates'} · ${N} responded${p.closed?' · closed':''}</p>
+  <div class="pgrids"><div><h2 style="margin-bottom:6px">Your availability</h2><p class="small mut" style="margin:0 0 8px">${p.closed?'This poll is closed.':"Press and drag to paint when you're free. Drag over painted squares to erase."}</p><div class="gwrap">${mineG}</div></div>
+  <div><h2 style="margin-bottom:6px">Group</h2><div class="legend">0/${N}<i></i>${N}/${N} free</div><div class="gwrap">${grpG}</div>${who}
+  ${best.length?`<h2 style="margin:18px 0 6px">Best times</h2><ol style="margin:0;padding-left:20px">${best.slice(0,5).map(([i,c])=>`<li>${esc(lab(i))}: <b>${c} of ${N}</b></li>`).join('')}</ol>`:''}</div></div>`;
+}
+
+/* ---------- sheets ---------- */
+function closeSheet(){$('#sh').hidden=true;$('#sh').innerHTML=''}
+function sheet(title,body,{submit='Save',onSubmit,onDelete,extra,wide}={}){
+  $('#sh').innerHTML=`<form class="sheet ${wide?'wide':''}" id="shf" novalidate><header><h3>${esc(title)}</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></header><div class="sb">${body}</div>
+  <footer>${onDelete?'<button type="button" class="ghost danger" id="shdel">Delete</button>':''}${extra||''}<span class="sp"></span><span class="err" id="sherr" role="alert"></span>${onSubmit?`<button class="btn" id="shok">${esc(submit)}</button>`:''}</footer></form>`;
+  $('#sh').hidden=false;const f=$('#shf');
+  f.onsubmit=async e=>{e.preventDefault();if(!onSubmit)return;const b=$('#shok');for(const el of f.querySelectorAll('[required]'))if(!String(el.value).trim()){$('#sherr').textContent='Please fill in the required fields.';el.focus();return}
+    b.disabled=true;const t=b.textContent;b.textContent='Saving…';try{await onSubmit(new FormData(f),f);closeSheet()}catch(err){$('#sherr').textContent=errMsg(err);b.disabled=false;b.textContent=t}};
+  if(onDelete){const d=$('#shdel');let armed=false;d.onclick=async()=>{if(!armed){armed=true;d.textContent='Tap again to confirm';return}try{await onDelete();closeSheet()}catch(err){$('#sherr').textContent=errMsg(err)}}}
+  setTimeout(()=>f.querySelector('input:not([type=checkbox]):not([type=file]),textarea,select')?.focus({preventScroll:true}),30);
+}
+const fld=(label,name,val='',type='text',extra='')=>`<label class="f">${esc(label)}<input name="${name}" type="${type}" value="${esc(val)}" ${extra}></label>`;
+const area=(label,name,val='',extra='')=>`<label class="f">${esc(label)}<textarea name="${name}" ${extra}>${esc(val)}</textarea></label>`;
+const sel=(label,name,opts,val)=>`<label class="f">${esc(label)}<select name="${name}">${opts.map(([k,l])=>`<option value="${esc(k)}" ${k===val?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`;
+const chk=(label,name,on)=>`<label class="chk"><input type="checkbox" name="${name}" ${on?'checked':''}>${esc(label)}</label>`;
+const gv=(fd,k)=>String(fd.get(k)||'').trim();
+const nul=v=>v===''?null:v;
+
+function evSheet(ev={}){
+  sheet(ev.id?'Edit event':'New event',fld('Title','title',ev.title,'text','required placeholder="Tuesday rehearsal"')+sel('Type','type',Object.entries(TYPES),ev.type||'rehearsal')+fld('Date','date',ev.date||today(),'date','required')+`<div class="two">${fld('Starts','start',ev.start||'19:00','time')}${fld('Ends','end',ev.end||'','time')}</div>`+fld('Location','loc',ev.loc)+area('Notes','notes',ev.notes),
+  {onSubmit:fd=>W('events',sb.from('events').upsert({id:ev.id||uuid(),title:gv(fd,'title'),type:gv(fd,'type'),date:gv(fd,'date'),start_t:gv(fd,'start'),end_t:gv(fd,'end'),loc:gv(fd,'loc'),notes:gv(fd,'notes')})),
+   onDelete:ev.id?()=>W('events',sb.from('events').delete().eq('id',ev.id)):null});
+}
+function songSheet(s={}){
+  const tr=s.tracks||{};
+  sheet(s.id?'Edit song':'Add song',fld('Title','title',s.title,'text','required')+`<div class="two">${fld('Arranger','arranger',s.arranger)}${fld('Soloist(s)','soloist',s.soloist)}</div>`+sel('Status','status',Object.entries(STAT),s.status||'learning')+fld('Sheet music link','sheet',s.sheet,'url','placeholder="https://…"')+area('Notes','notes',s.notes)+
+   `<p class="help" style="margin-top:16px">Learning tracks: paste a link (Drive, Dropbox, YouTube…) for each part.</p>`+PARTS.map(([k,l])=>fld(l,'tr_'+k,tr[k],'url','placeholder="https://…"')).join(''),
+  {onSubmit:async fd=>{const t={};for(const [k] of PARTS){const u=gv(fd,'tr_'+k);if(u){if(!okUrl(u))throw{message:`The ${PN[k]} link must start with https://`};t[k]=u}}const sh=gv(fd,'sheet');if(sh&&!okUrl(sh))throw{message:'The sheet music link must start with https://'};
+   await W('songs',sb.from('songs').upsert({id:s.id||uuid(),title:gv(fd,'title'),arranger:gv(fd,'arranger'),soloist:gv(fd,'soloist'),status:gv(fd,'status'),sheet:sh,notes:gv(fd,'notes'),tracks:t}))},
+   onDelete:s.id?()=>W('songs',sb.from('songs').delete().eq('id',s.id)):null});
+}
+function annSheet(a={}){
+  sheet(a.id?'Edit announcement':'Post announcement',fld('Headline','title',a.title,'text','required')+area('Message','body',a.body)+chk('Pin to the top','pinned',a.pinned),
+  {submit:a.id?'Save':'Post',onSubmit:fd=>W('announcements',sb.from('announcements').upsert({id:a.id||uuid(),title:gv(fd,'title'),body:gv(fd,'body'),pinned:!!fd.get('pinned'),by:a.by||me})),
+   onDelete:a.id?()=>W('announcements',sb.from('announcements').delete().eq('id',a.id)):null});
+}
+function parseQs(txt){return txt.split('\n').map(l=>l.trim()).filter(Boolean).map((l,i)=>{const p=l.split('|').map(x=>x.trim()).filter(Boolean);return p.length>1?{id:'q'+i,label:p[0],opts:p.slice(1)}:{id:'q'+i,label:p[0]}})}
+function formSheet(f={}){
+  const qs=(f.fields||[]).map(q=>q.opts?[q.label,...q.opts].join(' | '):q.label).join('\n');
+  sheet(f.id?'Edit form':'New form',fld('Title','title',f.title,'text','required placeholder="Spring tour forms"')+area('Instructions','desc',f.desc)+fld('Due date','due',f.due,'date')+
+   area('Questions (one per line)','qs',qs,'placeholder="T-shirt size | XS | S | M | L | XL\nDietary restrictions\nEmergency contact"')+`<p class="help">Add " | option | option" after a question to make it multiple choice. Leave empty for a simple "mark as done" task.</p>`+chk('Closed (no more responses)','closed',f.closed),
+  {onSubmit:fd=>W('forms',sb.from('forms').upsert({id:f.id||uuid(),title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:parseQs(gv(fd,'qs')),closed:!!fd.get('closed')})),
+   onDelete:f.id?()=>W('forms',sb.from('forms').delete().eq('id',f.id)):null});
+}
+function fillSheet(f){
+  const r=myResp(f.id)||{},a=r.a||{},qs=f.fields||[];
+  sheet(f.title,(f.desc?`<p style="white-space:pre-wrap;margin-top:0">${esc(f.desc)}</p>`:'')+(qs.length?qs.map(q=>q.opts?sel(q.label,q.id,[['','Choose…'],...q.opts.map(o=>[o,o])],a[q.id]||''):area(q.label,q.id,a[q.id]||'','style="min-height:54px"')).join(''):chk("I've done this",'done',r.at)),
+  {submit:qs.length?'Submit':'Save',onSubmit:async fd=>{
+    if(!qs.length&&!fd.get('done'))return W('responses',sb.from('responses').delete().match({form_id:f.id,user_id:me}));
+    const ans={};for(const q of qs)ans[q.id]=gv(fd,q.id);
+    await W('responses',sb.from('responses').upsert({form_id:f.id,user_id:me,answers:ans,at:new Date().toISOString()}))}});
+}
+function respSheet(f){
+  const qs=f.fields||[],rows=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>({uid:d.id,...d.f[f.id]})),missing=S.members.filter(m=>!rows.find(r=>r.uid===m.id));
+  const csv=[['Name',...qs.map(q=>q.label),'Submitted'],...rows.map(r=>[nm(r.uid),...qs.map(q=>(r.a||{})[q.id]||''),r.at||''])].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  sheet(`Responses: ${f.title}`,`<div style="overflow-x:auto"><table><thead><tr><th>Name</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}${qs.length?'':'<th>Done</th>'}</tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(nm(r.uid))}</td>${qs.map(q=>`<td>${esc((r.a||{})[q.id]||'')}</td>`).join('')}${qs.length?'':'<td class="done">✓</td>'}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
+   <h3 style="margin:18px 0 6px">Still waiting on (${missing.length})</h3><p style="margin:0">${esc(missing.map(m=>nm(m.id)).join(', ')||'Nobody: everyone on the roster is done!')}</p>`,{wide:true,extra:`<button type="button" class="ghost" id="cpcsv">Copy as CSV</button>`});
+  $('#cpcsv').onclick=async e=>{try{await navigator.clipboard.writeText(csv);e.target.textContent='Copied ✓'}catch(_){e.target.textContent='Copy failed'}};
+}
+function elSheet(e={}){
+  sheet(e.id?'Edit position':'New election',fld('Position','position',e.position,'text','required placeholder="President"')+area('Description','desc',e.desc,'placeholder="What the role involves, speech deadline, when voting happens…"')+chk('Open for candidates','open',e.id?e.open:true),
+  {onSubmit:fd=>W('elections',sb.from('elections').upsert({id:e.id||uuid(),position:gv(fd,'position'),descr:gv(fd,'desc'),open:!!fd.get('open')})),
+   onDelete:e.id?()=>W('elections',sb.from('elections').delete().eq('id',e.id)):null});
+}
+function runSheet(e){
+  const c=(myDoc('cands').r||{})[e.id]||{};
+  sheet(`Run for ${e.position}`,fld('Link to your speech video','link',c.link,'url','placeholder="https://youtu.be/…"')+`<p class="help">Upload it to YouTube as <b>Unlisted</b> (or Google Drive, shared with “anyone with the link”) and paste the link.</p>`+area('Statement','statement',c.statement,'placeholder="Why you\'re running"'),
+  {submit:'Save candidacy',onSubmit:async fd=>{const link=gv(fd,'link');if(link&&!okUrl(link))throw{message:'The link must start with https://'};
+     await W('candidates',sb.from('candidates').upsert({election_id:e.id,user_id:me,link,statement:gv(fd,'statement'),at:new Date().toISOString()}))},
+   onDelete:c.at?()=>W('candidates',sb.from('candidates').delete().match({election_id:e.id,user_id:me})):null});
+  if(c.at)$('#shdel').textContent='Withdraw';
+}
+function pollSheet(p={}){
+  if(p.id){sheet('Edit poll',fld('Title','title',p.title,'text','required')+chk('Closed (no more responses)','closed',p.closed)+`<p class="help">Days and times are fixed once a poll launches, so answers stay put.</p>`,
+    {onSubmit:fd=>W('polls',sb.from('polls').update({title:gv(fd,'title'),closed:!!fd.get('closed')}).eq('id',p.id)),onDelete:async()=>{await W('polls',sb.from('polls').delete().eq('id',p.id));location.hash='when'}});return}
+  let mode='dates';const picked=new Set();const cm=new Date();cm.setDate(1);
+  const hrs=Array.from({length:25},(_,h)=>[String(h),h===24?'Midnight':new Date(2000,0,1,h).toLocaleTimeString([],{hour:'numeric'})]);
+  sheet('Launch a poll',fld('What are we scheduling?','title','','text','required placeholder="Extra rehearsal before ICCA"')+
+   `<div class="mode"><button type="button" data-m="dates" class="on">Specific dates</button><button type="button" data-m="week">Days of the week</button></div>
+   <div id="dtSec"><div class="cal" id="cal"></div><p class="help" id="dtn">Tap dates to include them (up to 21).</p></div>
+   <div id="wkSec" hidden><div class="wk">${WEEK.map(d=>`<label><input type="checkbox" name="wk" value="${d}" ${['Sat','Sun'].includes(d)?'':'checked'}><span>${d}</span></label>`).join('')}</div><p class="help">For general, recurring availability: no specific dates.</p></div>
+   <div class="two">${sel('Earliest time','fromH',hrs.slice(0,24),'9')}${sel('Latest time','toH',hrs.slice(1),'22')}</div>`,
+  {submit:'Launch',onSubmit:async fd=>{const fh=+gv(fd,'fromH'),th=+gv(fd,'toH');if(th<=fh)throw{message:'The latest time must be after the earliest.'};
+     const cols=mode==='week'?WEEK.filter(d=>fd.getAll('wk').includes(d)):[...picked].sort();
+     if(!cols.length)throw{message:mode==='week'?'Pick at least one day.':'Tap at least one date.'};if(cols.length>21)throw{message:'Pick 21 dates or fewer.'};
+     const id=uuid();await W('polls',sb.from('polls').insert({id,title:gv(fd,'title'),mode,cols,from_h:fh,to_h:th,by:me}));location.hash='poll-'+id}});
+  const drawCal=()=>{const y=cm.getFullYear(),m=cm.getMonth(),first=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate();
+    let g=WEEK.map(d=>`<div class="dw">${d[0]}</div>`).join('')+'<div></div>'.repeat(first);
+    for(let d=1;d<=n;d++){const k=ymd(new Date(y,m,d));g+=`<button type="button" class="d ${picked.has(k)?'on':''} ${k<today()?'past':''}" data-d="${k}" aria-pressed="${picked.has(k)}">${d}</button>`}
+    $('#cal').innerHTML=`<div class="ch"><button type="button" class="ghost" data-nav="-1" aria-label="Previous month">‹</button><span>${esc(cm.toLocaleDateString([],{month:'long',year:'numeric'}))}</span><button type="button" class="ghost" data-nav="1" aria-label="Next month">›</button></div><div class="cg">${g}</div>`;
+    $('#dtn').textContent=picked.size?`${picked.size} date${picked.size===1?'':'s'} picked`:'Tap dates to include them (up to 21).'};
+  drawCal();
+  $('#shf').addEventListener('click',e=>{const m=e.target.closest('[data-m]'),d=e.target.closest('[data-d]'),nv=e.target.closest('[data-nav]');
+    if(m){mode=m.dataset.m;document.querySelectorAll('.mode button').forEach(b=>b.classList.toggle('on',b===m));$('#dtSec').hidden=mode!=='dates';$('#wkSec').hidden=mode!=='week'}
+    if(d){const k=d.dataset.d;picked.has(k)?picked.delete(k):picked.add(k);drawCal()}
+    if(nv){cm.setMonth(cm.getMonth()+ +nv.dataset.nav);drawCal()}});
+}
+function meSheet(){
+  const p=(R.profiles||[]).find(x=>x.id===me)||{};
+  sheet('My profile',`<p class="mut" style="margin-top:0">${esc(names[me]||'')} · ${esc(myEmail)}</p>`+sel('Voice part','part',PARTS,p.part||'S1')+fld('Role in the group','role',p.role,'text','placeholder="Music director, treasurer…"')+fld('Phone','phone',p.phone,'tel')+`<p class="help">Your email and phone are visible to the group.</p>`,
+  {onSubmit:fd=>W('profiles',sb.from('profiles').update({part:gv(fd,'part'),role:gv(fd,'role'),phone:gv(fd,'phone')}).eq('id',me)),extra:'<button type="button" class="ghost" data-act="signout">Sign out</button>'});
+}
+function setSheet(){
+  const al=[...(R.allowed||[])].sort((a,b)=>a.name.localeCompare(b.name));
+  sheet('Officers & leadership',`<p class="help" style="margin-top:0">Officers post events, songs and announcements, take attendance, answer FAQs and run elections. Only the President and Vice President launch forms and Find-a-time polls.</p>`+
+   `<div style="overflow-x:auto"><table><thead><tr><th>Member</th><th>Officer</th><th>Title</th></tr></thead><tbody>${al.map((a,i)=>`<tr><td>${esc(a.name)}<div class="small mut">${esc(a.email)}</div></td><td><input type="checkbox" name="o${i}" ${a.is_officer?'checked':''} aria-label="Officer" style="width:20px;height:20px;accent-color:var(--cy)"></td><td><select name="t${i}" style="padding:6px;border-radius:8px;background:var(--bg);border:1px solid var(--line)">${[['','—'],['President','President'],['Vice President','Vice President']].map(([k,l])=>`<option value="${k}" ${(a.title||'')===k?'selected':''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`,
+  {wide:true,onSubmit:async fd=>{
+    const ch=al.map((a,i)=>({a,o:!!fd.get('o'+i),t:gv(fd,'t'+i)||null})).filter(x=>x.o!==!!x.a.is_officer||x.t!==(x.a.title||null));
+    if(ch.filter(x=>x.t==='President').length+al.filter(a=>a.title==='President'&&!ch.find(x=>x.a===a)).length>1)throw{message:'Pick only one President.'};
+    for(const x of ch)await run(sb.from('allowed').update({is_officer:x.o||!!x.t,title:x.t}).eq('email',x.a.email));
+    await load('allowed')}});
+}
+function whoSheet(ev){
+  const by={yes:[],maybe:[],no:[]};for(const r of S.rsvps){const v=(r.e||{})[ev.id];if(v)by[v].push(r.id)}
+  const part=id=>mem(id)?.part,tally=PARTS.map(([k])=>[k,by.yes.filter(id=>part(id)===k).length]).filter(x=>x[1]);
+  sheet(ev.title,(tally.length?`<p style="margin-top:0"><b>Going by part:</b> ${esc(tally.map(([k,n])=>k+' '+n).join(' · '))}</p>`:'')+[['yes','Going'],['maybe','Maybe'],['no',"Can't make it"]].map(([k,l])=>`<h3 style="margin:14px 0 4px">${l} (${by[k].length})</h3><p style="margin:0" class="mut">${esc(by[k].map(id=>nm(id)+(part(id)?` (${part(id)})`:'')).join(', ')||'Nobody yet')}</p>`).join(''));
+}
+function attSheet(ev){
+  const ms=[...S.members].sort((a,b)=>PARTS.findIndex(p=>p[0]===a.part)-PARTS.findIndex(p=>p[0]===b.part)||byName(a,b));
+  const cur=uid=>(docOf('att',uid).e||{})[ev.id];
+  sheet(`Attendance: ${ev.title}`,`<p class="small mut" style="margin-top:0">${esc(fmtDay(ev.date))} · taps save instantly.</p>`+(ms.length?ms.map(m=>`<div class="attrow"><b>${esc(nm(m.id))} <span class="mut small">${esc(m.part||'')}</span></b><span class="seg">${ATT.map(([k,l])=>`<button type="button" data-act="mark" data-id="${esc(ev.id)}" data-u="${esc(m.id)}" data-v="${k}" class="${cur(m.id)===k?'on':''}">${l}</button>`).join(' ')}</span></div>`).join(''):empty('Nobody is on the roster yet.')),
+  {extra:ms.length?`<button type="button" class="ghost" id="allp">Mark the rest present</button>`:''});
+  const b=$('#allp');if(b)b.onclick=async()=>{b.disabled=true;const rows=ms.filter(m=>!cur(m.id)).map(m=>({event_id:ev.id,user_id:m.id,status:'p'}));
+    try{if(rows.length)await W('attendance',sb.from('attendance').upsert(rows));rows.forEach(r=>document.querySelector(`[data-act=mark][data-u="${CSS.escape(r.user_id)}"][data-v=p]`)?.classList.add('on'));b.textContent='Done ✓'}catch(e){$('#sherr').textContent=errMsg(e)}};
+}
+function nodeSheet(n={}){
+  const desc=id=>{const out=new Set([id]);let grew=true;while(grew){grew=false;for(const x of S.tree)if(out.has(x.big)&&!out.has(x.id)){out.add(x.id);grew=true}}return out};
+  const bad=n.id?desc(n.id):new Set();
+  const opts=[['','No big (start of a line)'],...S.tree.filter(x=>!bad.has(x.id)).sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(x=>[x.id,x.name+(x.cls?' · '+x.cls:'')])];
+  sheet(n.id?`Edit ${n.name}`:'Add to the family tree',fld('Name','name',n.name,'text','required')+fld('Class / year joined','cls',n.cls,'text','placeholder="Fall 2024"')+sel('Their big','big',opts,n.big||''),
+  {onSubmit:fd=>W('tree',sb.from('tree').upsert({id:n.id||uuid(),name:gv(fd,'name'),cls:gv(fd,'cls'),big:nul(gv(fd,'big'))})),
+   onDelete:n.id?async()=>{await run(sb.from('tree').update({big:n.big||null}).eq('big',n.id));await W('tree',sb.from('tree').delete().eq('id',n.id))}:null});
+}
+function askSheet(){sheet('Ask a question',area('Your question','q','','required')+`<p class="help">An officer will answer it here in the FAQ.</p>`,{submit:'Ask',onSubmit:fd=>W('questions',sb.from('questions').insert({q:gv(fd,'q'),by:me}))})}
+function faqSheet(f={},fromAsk){
+  sheet(fromAsk?'Answer question':f.id?'Edit answer':'Add answer',area('Question','q',f.q,'required style="min-height:60px"')+area('Answer','a',fromAsk?'':f.a,'required'),
+  {onSubmit:async fd=>{await W('faq',sb.from('faq').upsert({id:fromAsk||!f.id?uuid():f.id,q:gv(fd,'q'),a:gv(fd,'a')}));if(fromAsk)await W('questions',sb.from('questions').delete().eq('id',f.id))},
+   onDelete:f.id?()=>fromAsk?W('questions',sb.from('questions').delete().eq('id',f.id)):W('faq',sb.from('faq').delete().eq('id',f.id)):null});
+}
+
+/* ---------- interactions ---------- */
+document.addEventListener('click',async e=>{
+  const au=e.target.closest('[data-auth]');if(au){authMode=au.dataset.auth;return render()}
+  const b=e.target.closest('[data-act]');
+  if(!b){if(e.target===$('#sh'))closeSheet();return}
+  const a=b.dataset.act,id=b.dataset.id,find=k=>S[k].find(x=>x.id===id);
+  if(a==='close')return closeSheet();
+  if(a==='signout'){closeSheet();await sb.auth.signOut();return}
+  if(!me)return;
+  if(a==='rsvp'){const v=b.dataset.v,cur=myRsvp(id);b.parentElement.querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('on',x===b&&cur!==v));
+    try{await W('rsvps',cur===v?sb.from('rsvps').delete().match({event_id:id,user_id:me}):sb.from('rsvps').upsert({event_id:id,user_id:me,status:v}))}catch(err){toast(errMsg(err))}return}
+  if(a==='mark'){const u=b.dataset.u,v=b.dataset.v,cur=(docOf('att',u).e||{})[id];b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b&&cur!==v));
+    try{await W('attendance',cur===v?sb.from('attendance').delete().match({event_id:id,user_id:u}):sb.from('attendance').upsert({event_id:id,user_id:u,status:v}))}catch(err){$('#sherr').textContent=errMsg(err)}return}
+  if(a==='dropCand'){try{await W('candidates',sb.from('candidates').delete().match({election_id:id,user_id:b.dataset.u}))}catch(err){toast(errMsg(err))}return}
+  if(a==='who')return whoSheet(find('events'));
+  if(a==='moreUp'){showAllUp=!showAllUp;return render()}
+  if(a==='songf'){songF=b.dataset.v;return render()}
+  if(a==='photo')return photoSheet(find('photos'));
+  if(a==='upload')return $('#pf').click();
+  if(['addForm','editForm','addPoll','editPoll'].includes(a)&&!canLead()){toast('Only the President or Vice President can do that.');return}
+  ({addEvent:()=>evSheet(),editEvent:()=>evSheet(find('events')),addSong:()=>songSheet(),editSong:()=>songSheet(find('songs')),addAnn:()=>annSheet(),editAnn:()=>annSheet(find('ann')),
+    addForm:()=>formSheet(),editForm:()=>formSheet(find('forms')),fill:()=>fillSheet(find('forms')),resp:()=>respSheet(find('forms')),
+    addElection:()=>elSheet(),editElection:()=>elSheet(find('elections')),run:()=>runSheet(find('elections')),takeAtt:()=>attSheet(find('events')),
+    addPoll:()=>pollSheet(),editPoll:()=>pollSheet(find('polls')),editMe:()=>meSheet(),settings:()=>setSheet(),
+    addNode:()=>nodeSheet(),editNode:()=>nodeSheet(find('tree')),ask:()=>askSheet(),addFaq:()=>faqSheet(),editFaq:()=>faqSheet(find('faq')),answer:()=>faqSheet(find('ask'),true)})[a]?.();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sh').hidden)closeSheet()});
+document.addEventListener('input',e=>{if(e.target.id==='songq'){songQ=e.target.value;drawSongs()}if(e.target.id==='faqq'){faqQ=e.target.value;drawFaq()}});
+
+let paint=null;
+document.addEventListener('pointerdown',e=>{
+  const g=e.target.closest('#group .c');if(g){selCell=+g.dataset.i;return render()}
+  const c=e.target.closest('#mine .c');if(!c||!me)return;const p=S.polls.find(x=>x.id===curPoll);if(!p||p.closed)return;
+  e.preventDefault();painting=true;const set=new Set(myAvail(p.id)),i=+c.dataset.i;paint={pid:p.id,add:!set.has(i),set};apply(c);
+});
+function apply(c){const i=+c.dataset.i;paint.add?paint.set.add(i):paint.set.delete(i);c.classList.toggle('on',paint.add)}
+document.addEventListener('pointermove',e=>{if(!paint)return;const c=document.elementFromPoint(e.clientX,e.clientY)?.closest('#mine .c');if(c)apply(c)});
+const endPaint=async()=>{if(!paint)return;const {pid,set}=paint;paint=null;painting=false;
+  try{await W('availability',sb.from('availability').upsert({poll_id:pid,user_id:me,slots:[...set].sort((a,b)=>a-b)}))}catch(err){toast(errMsg(err))}sched()};
+document.addEventListener('pointerup',endPaint);document.addEventListener('pointercancel',endPaint);
+
+/* ---------- boot ---------- */
+let chan=null,started=false;
+async function start(){
+  if(started)return;started=true;
+  render();
+  await Promise.all(TABLES.map(load));
+  const pend={};
+  chan=sb.channel('hnub');
+  TABLES.forEach(t=>chan.on('postgres_changes',{event:'*',schema:'public',table:t},()=>{clearTimeout(pend[t]);pend[t]=setTimeout(()=>load(t),300)}));
+  chan.subscribe();
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&me)TABLES.forEach(load)});
+}
+function stop(){started=false;if(chan){sb.removeChannel(chan);chan=null}for(const k in R)delete R[k];derive();}
+if(!sb)render();
+else{
+  sb.auth.onAuthStateChange((ev,session)=>{
+    if(ev==='PASSWORD_RECOVERY'){recovering=true;me=session?.user?.id||null;return render()}
+    const u=session?.user;
+    if(u&&u.id!==me){me=u.id;myEmail=String(u.email||'').toLowerCase();if(!recovering)setTimeout(start,0)}
+    else if(!u&&me){me=null;myEmail='';stop()}
+    render();
+  });
+}
+}
