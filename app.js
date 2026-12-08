@@ -294,7 +294,16 @@ async function viewSheet(s){
 }
 /* ---------- track player ---------- */
 const now={song:null,path:null,part:null};
-const au=new Audio();au.preload='auto';
+const au=new Audio();au.preload='auto';au.crossOrigin='anonymous';
+let actx=null,gainN=null,vol=100;try{const v=+localStorage.getItem('hnub-vol');if(v>=0&&v<=300&&localStorage.getItem('hnub-vol')!==null)vol=v}catch(e){}
+function audioGraph(){
+  if(actx)return actx.state==='suspended'?actx.resume():null;
+  const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+  try{actx=new C();const src=actx.createMediaElementSource(au);gainN=actx.createGain();src.connect(gainN);gainN.connect(actx.destination);applyVol()}catch(e){actx=null;gainN=null}
+}
+function applyVol(){if(gainN)gainN.gain.value=vol/100;else au.volume=Math.min(1,vol/100);
+  const r=$('#pl-vol');if(r&&+r.value!==vol)r.value=vol;const l=$('#pl-vl');if(l)l.textContent=vol+'%';
+  if(r)r.style.setProperty('--fill',(vol/3)+'%')}
 const fmtT=t=>!isFinite(t)?'0:00':`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 function playerUI(){const p=$('#player');if(!now.song){p.hidden=true;document.body.classList.remove('playing');return}
   const s=S.songs.find(x=>x.id===now.song);p.hidden=false;document.body.classList.add('playing');
@@ -313,11 +322,14 @@ async function playTrack(songId,part){
   if(error||!data?.signedUrl){toast("That track couldn't be loaded.");return}
   if(now.path!==part)return;
   const rate=au.playbackRate;au.src=data.signedUrl;au.playbackRate=rate;
-  try{await au.play()}catch(e){}playerUI();
+  audioGraph();try{await au.play()}catch(e){}playerUI();
 }
 ['play','pause','timeupdate','loadedmetadata','ended','ratechange'].forEach(ev=>au.addEventListener(ev,playerUI));
 au.addEventListener('error',()=>{if(au.src)toast("That track couldn't be played.")});
-$('#pl-pp').onclick=()=>au.paused?au.play():au.pause();
+$('#pl-pp').onclick=()=>{audioGraph();au.paused?au.play():au.pause()};
+$('#pl-vol').oninput=e=>{vol=+e.target.value;applyVol();try{localStorage.setItem('hnub-vol',vol)}catch(_){}};
+$('#pl-vol').ondblclick=()=>{vol=100;applyVol();try{localStorage.setItem('hnub-vol',vol)}catch(_){}};
+applyVol();
 $('#pl-seek').oninput=e=>{au.currentTime=+e.target.value;$('#pl-c').textContent=fmtT(au.currentTime)};
 $('#pl-b').onclick=()=>{au.currentTime=Math.max(0,au.currentTime-10)};
 $('#pl-sp').onclick=()=>{const r=[1,1.25,0.5,0.75];au.playbackRate=r[(r.indexOf(au.playbackRate)+1)%r.length]};
