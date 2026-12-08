@@ -85,8 +85,10 @@ function render(){
   const r=route();
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(r==='poll'?'when':r==='profile'&&curProfile!==me?'people':r)));
   $('#setbtn').hidden=!isPrez;
+  const attTab=document.querySelector('#tabs a[href="#attendance"]');if(attTab)attTab.hidden=!admin;
   const on=document.querySelector('#tabs a.on'),tb=$('#tabs');if(on&&tb.scrollWidth>tb.clientWidth&&(on.offsetLeft<tb.scrollLeft||on.offsetLeft+on.offsetWidth>tb.scrollLeft+tb.clientWidth))tb.scrollLeft=on.offsetLeft-16;
   drawHero(r==='home');
+  if(r==='attendance'&&!admin){location.replace('#home');return}
   const v={conflicts:vConf,profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
   let top=status?`<div class="note">${esc(status)}</div>`:'';
   const mp=prof(me);if(r==='home'&&mp.id&&!mp.avatar&&!mp.nickname&&!mp.hometown)top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Add a profile picture and a few fun facts so the group can get to know you.</span><button class="btn" data-act="editMe">Set up my profile</button></div>`;
@@ -245,7 +247,7 @@ function vHome(){
   ${todo.map(f=>`<div class="card row"><div><b>${esc(f.title)}</b>${f.due?`<div class="small ${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</div>`:''}</div><span class="sp"></span><button class="btn" data-act="fill" data-id="${esc(f.id)}">Fill out</button></div>`).join('')}
   ${polls.map(p=>`<div class="card row"><div><b>${esc(p.title)}</b><div class="small mut">Mark when you're free</div></div><span class="sp"></span><a class="btn" href="#poll-${esc(p.id)}">Add times</a></div>`).join('')}
   ${els.map(e=>`<div class="card row"><div><b>Election: ${esc(e.position)}</b><div class="small mut">Watch the speeches</div></div><span class="sp"></span><a class="ghost" href="#elections">Open</a></div>`).join('')}
-  ${isPrez?S.events.filter(e=>e.date===today()&&isReh(e)).map(e=>`<div class="card row" style="border-color:var(--cy)"><div><b>Take attendance</b><div class="small mut">${esc(e.title)} today${e.start?' · '+esc(fmtHM(e.start)):''}</div></div><span class="sp"></span><button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">Open</button></div>`).join(''):''}
+  ${lead?S.events.filter(e=>e.date===today()&&isReh(e)).map(e=>`<div class="card row" style="border-color:var(--cy)"><div><b>Take attendance</b><div class="small mut">${esc(e.title)} today${e.start?' · '+esc(fmtHM(e.start)):''}</div></div><span class="sp"></span><button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">Open</button></div>`).join(''):''}
   ${admin&&S.conf.some(c=>c.status==='pending')?`<div class="card row"><div><b>Conflict requests</b><div class="small mut">${S.conf.filter(c=>c.status==='pending').length} waiting for review</div></div><span class="sp"></span><a class="btn" href="#conflicts">Review</a></div>`:''}
   ${!todo.length&&!polls.length&&!els.length&&!(admin&&S.conf.some(c=>c.status==='pending'))?empty("You're all caught up."):''}
   <div class="hd" style="margin-top:28px"><h2>Announcements</h2><span class="sp"></span>${addBtn('addAnn','Post')}</div>
@@ -257,10 +259,10 @@ function vAtt(){
   const past=S.events.filter(e=>e.date<=today()&&isReh(e)).sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||'')));
   const rows=admin?[...S.members].sort(byName):(mem(me)?[mem(me)]:[]),my=attStats(me);
   let out=head('Attendance');
-  if(!admin)out+=`<div class="card row" style="margin-bottom:22px"><div><div class="small mut">Your attendance</div><div class="big">${my.rate==null?'—':my.rate+'%'}</div></div><span class="sp"></span><div class="small mut">${my.p} present · ${my.l} late · ${my.x} excused · ${my.a} absent</div></div>`;
+  if(false)out+=`<div class="card row" style="margin-bottom:22px"><div><div class="small mut">Your attendance</div><div class="big">${my.rate==null?'—':my.rate+'%'}</div></div><span class="sp"></span><div class="small mut">${my.p} present · ${my.l} late · ${my.x} excused · ${my.a} absent</div></div>`;
   out+=`<section><h2 style="margin-bottom:10px">${admin?'Everyone':'Your record'}</h2>${rows.length?`<div class="card" style="padding:4px 8px;overflow-x:auto"><table><thead><tr><th>Name</th><th class="n">Present</th><th class="n">Late</th><th class="n">Excused</th><th class="n">Absent</th><th class="n">Rate</th><th></th></tr></thead><tbody>${rows.map(m=>{const c=attStats(m.id);return `<tr><td><b style="font-weight:500">${esc(nm(m.id))}</b>${nick(m.id)?'<br>'+nick(m.id):''}</td><td class="n">${c.p}</td><td class="n">${c.l}</td><td class="n">${c.x}</td><td class="n">${c.a}</td><td class="n">${c.rate==null?'—':c.rate+'%'}</td><td style="width:90px"><div class="bar"><i style="width:${c.rate||0}%"></i></div></td></tr>`}).join('')}</tbody></table></div><p class="small mut">Rate counts present and late; excused absences don't count against anyone.</p>`:empty('Nobody has signed up yet.')}</section>`;
   out+=`<section><h2 style="margin-bottom:10px">Rehearsals</h2>${past.length?past.map(e=>{const t={p:0,l:0,x:0,a:0};for(const d of S.att){const v=(d.e||{})[e.id];if(t[v]!=null)t[v]++}const mine=(myDoc('att').e||{})[e.id];
-    return `<div class="card row"><div><span class="tag t-${esc(e.type)}">${esc(TYPES[e.type]||'Event')}</span><b style="display:block">${esc(e.title)}</b><div class="small mut">${esc(fmtDay(e.date))}${admin?` · ${t.p} present · ${t.l} late · ${t.x} excused · ${t.a} absent`:mine?' · You: '+esc(Object.fromEntries(ATT)[mine]):''}</div></div><span class="sp"></span>${isPrez?`<button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">${t.p+t.l+t.x+t.a?'Edit attendance':'Take attendance'}</button>`:''}</div>`}).join(''):empty('Rehearsals show up here on the day they happen.')}</section>`;
+    return `<div class="card row"><div><span class="tag t-${esc(e.type)}">${esc(TYPES[e.type]||'Event')}</span><b style="display:block">${esc(e.title)}</b><div class="small mut">${esc(fmtDay(e.date))}${admin?` · ${t.p} present · ${t.l} late · ${t.x} excused · ${t.a} absent`:mine?' · You: '+esc(Object.fromEntries(ATT)[mine]):''}</div></div><span class="sp"></span>${lead?`<button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">${t.p+t.l+t.x+t.a?'Edit attendance':'Take attendance'}</button>`:''}</div>`}).join(''):empty('Rehearsals show up here on the day they happen.')}</section>`;
   return out;
 }
 function vMusic(){
@@ -448,7 +450,7 @@ function confSheet(){
 }
 async function decideConf(id,status){const c=S.conf.find(x=>x.id===id);if(!c)return;
   try{await W('conflicts',sb.from('conflicts').update({status,decided_by:status==='pending'?null:me}).eq('id',id));
-    if(c.kind==='absent'&&isPrez){const cur=(docOf('att',c.user_id).e||{})[c.event_id];
+    if(c.kind==='absent'&&lead){const cur=(docOf('att',c.user_id).e||{})[c.event_id];
       if(status==='approved'&&!cur)await W('attendance',sb.from('attendance').upsert({event_id:c.event_id,user_id:c.user_id,status:'x'}));
       if(status!=='approved'&&cur==='x')await W('attendance',sb.from('attendance').delete().match({event_id:c.event_id,user_id:c.user_id}))}
   }catch(e){toast(errMsg(e))}}
@@ -830,7 +832,7 @@ document.addEventListener('click',async e=>{
   if(['addForm','editForm','addPoll','editPoll'].includes(a)&&!canLead()){toast('Only the President or Vice President can do that.');return}
   ({addEvent:()=>evSheet(),editEvent:()=>evSheet(find('events')),addSong:()=>songSheet(),editSong:()=>songSheet(find('songs')),addAnn:()=>annSheet(),editAnn:()=>annSheet(find('ann')),
     addForm:()=>formSheet(),editForm:()=>formSheet(find('forms')),fill:()=>fillSheet(find('forms')),resp:()=>respSheet(find('forms')),
-    addElection:()=>elSheet(),editElection:()=>elSheet(find('elections')),run:()=>runSheet(find('elections')),takeAtt:()=>isPrez?attSheet(find('events')):toast('Only the President takes attendance.'),
+    addElection:()=>elSheet(),editElection:()=>elSheet(find('elections')),run:()=>runSheet(find('elections')),takeAtt:()=>lead?attSheet(find('events')):toast('Only the President and VP take attendance.'),
     addPoll:()=>pollSheet(),editPoll:()=>pollSheet(find('polls')),editMe:()=>meSheet(),settings:()=>setSheet(),
     addNode:()=>nodeSheet(),jumpNode:()=>{const el=document.getElementById('tn-'+id);if(el){el.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')}},editNode:()=>nodeSheet(find('tree')),ask:()=>askSheet(),addFaq:()=>faqSheet(),editFaq:()=>faqSheet(find('faq')),answer:()=>faqSheet(find('ask'),true)})[a]?.();
 });
