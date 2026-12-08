@@ -55,7 +55,7 @@ function derive(){
   const mine=alBy[myEmail];admin=!!mine?.title||!!mine?.is_officer;isPrez=mine?.title==='President';lead=['President','Vice President'].includes(mine?.title);core=['President','Vice President','Music Director'].includes(mine?.title);
   const idOf=title=>pr.find(p=>alBy[p.email]?.title===title)?.id||'';
   S.settings={president:idOf('President'),vp:idOf('Vice President'),titles:Object.fromEntries(pr.filter(p=>alBy[p.email]?.title).map(p=>[p.id,alBy[p.email].title]))};
-  S.members=pr.map(p=>({...p}));
+  S.members=pr.filter(p=>!al.length||alBy[p.email]).map(p=>({...p}));
   S.events=(R.events||[]).map(e=>({id:e.id,title:titleCase(e.title),type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes}));
   S.rsvps=groupBy(R.rsvps,'e',r=>({k:r.event_id,v:r.status}));
   S.att=groupBy(R.attendance,'e',r=>({k:r.event_id,v:r.status}));
@@ -232,13 +232,19 @@ function photoSheet(p){
 }
 
 /* ---------- views ---------- */
+function roomSheet(ev){
+  if(!ev)return;
+  sheet(ev.loc?'Change the room':'Set the room',`<p class="small mut" style="margin:0">${esc(ev.title)} · ${esc(fmtDay(ev.date))}${ev.start?' · '+esc(fmtHM(ev.start)):''}</p>`+fld('Room','loc',ev.loc||'','text','required placeholder="Blair 1120" autocomplete="off"')+chk('Send everyone a notification','tell',true),
+  {onSubmit:async fd=>{const loc=gv(fd,'loc');await W('events',sb.from('events').update({loc}).eq('id',ev.id));if(fd.get('tell')&&loc!==(ev.loc||''))notify('room',ev.id)}});
+  setTimeout(()=>{const i=$('#shf [name=loc]');i&&i.focus()},50);
+}
 function eventCard(ev){
   const d=pDate(ev.date),r=myRsvp(ev.id),c=counts(ev.id);
   return `<article class="ev"><div class="when"><b>${d.toLocaleDateString([],{weekday:'short'})}</b><span>${d.getDate()}</span><i>${d.toLocaleDateString([],{month:'short'})}</i></div>
   <div><span class="tag t-${esc(ev.type)}">${esc(TYPES[ev.type]||'Event')}</span><h3>${esc(ev.title)}</h3>
   <p class="meta">${esc(fmtHM(ev.start))}${ev.end?' – '+esc(fmtHM(ev.end)):''} · ${ev.loc?esc(ev.loc):'Location TBA'}</p>
   ${ev.notes?`<p style="margin:0;white-space:pre-wrap;font-size:14px">${esc(ev.notes)}</p>`:''}
-  ${admin?`<div class="rsvp"><button class="link" data-act="editEvent" data-id="${esc(ev.id)}">Edit</button></div>`:''}</div></article>`;
+  ${admin?`<div class="rsvp">${isReh(ev)?`<button class="${ev.loc?'link':'ghost small'}" data-act="setRoom" data-id="${esc(ev.id)}">${ev.loc?'Change room':'Set room'}</button>`:''}<button class="link" data-act="editEvent" data-id="${esc(ev.id)}">Edit</button></div>`:''}</div></article>`;
 }
 /* ---------- push notifications ---------- */
 const notify=(kind,id)=>{try{sb.functions.invoke('notify',{body:{kind,id}}).catch(()=>{})}catch(e){}};
@@ -581,7 +587,7 @@ const MONTHS=['January','February','March','April','May','June','July','August',
 const fmtBday=b=>{const m=/^(\d{2})-(\d{2})$/.exec(b||'');return m?`${MONTHS[+m[1]-1]} ${+m[2]}`:''};
 const instaOk=h=>/^[A-Za-z0-9._]{1,30}$/.test(h||'');
 function vPeople(){
-  return head('People',`${isPrez?'<button class="ghost" data-act="settings">Officers &amp; leadership</button>':''}<a class="ghost" href="#profile">My profile</a>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up · tap anyone to see their profile</p>
+  return head('People',`${lead?'<button class="ghost" data-act="members">Members</button>':''}${isPrez?'<button class="ghost" data-act="settings">Officers &amp; leadership</button>':''}<a class="ghost" href="#profile">My profile</a>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up · tap anyone to see their profile</p>
   ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(m=>{const t=[...new Set([titleOf(m.id),m.role].filter(Boolean).map(x=>x.trim()))].join(' · ');
    return `<a class="person pc" href="#profile-${esc(m.id)}">${avatar(m.id)}<div><b>${esc(nm(m.id))}</b>${nick(m.id)}${t?`<div class="small" style="color:var(--cy)">${esc(t)}</div>`:''}${m.grade?`<div class="small mut">${esc(m.grade)}</div>`:''}${bdayToday(m.birthday)?'<div class="small" style="color:var(--warn);font-weight:600">Birthday today!</div>':''}</div></a>`}).join('')}</div>`:empty('Nobody has signed up yet.')}`;
 }
@@ -1009,6 +1015,32 @@ function meSheet(){
   $('#shf [name=avatar]').onchange=async e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);const a=$('#shf .avedit .av');a.outerHTML=`<img class="av lg" src="${u}" alt="">`};
 }
 const TITLES=['President','Vice President','Music Director','Treasurer','PR Chair','Choreographer'];
+function membersSheet(){
+  if(!lead){toast('Only the President or Vice President can manage members.');return}
+  const pr=R.profiles||[],al=[...(R.allowed||[])].map(a=>{const p=pr.find(x=>x.email===a.email);return {...a,name:p?.name||a.name,joined:!!p}}).sort((a,b)=>a.name.localeCompare(b.name));
+  const canRm=a=>a.email!==myEmail&&(isPrez||(!a.title&&!a.is_officer));
+  sheet('Members',`<p class="help" style="margin-top:0">Only these ${al.length} Vanderbilt emails can sign in to HNub. Add new members after auditions, and remove people who have left or graduated. Removing someone signs them out of HNub and stops their notifications.${isPrez?'':' Only the President can remove board members.'}</p>
+   <div class="mlist">${al.map(a=>`<div class="mrow"><div style="flex:1;min-width:0"><b>${esc(a.name)}</b>${a.title?` <span class="small" style="color:var(--cy)">${esc(a.title)}</span>`:''}<div class="small mut" style="overflow-wrap:anywhere">${esc(a.email)}${a.joined?'':' · <span style="color:var(--warn)">hasn\'t signed up yet</span>'}</div></div>${canRm(a)?`<button type="button" class="ghost small danger" data-act="rmMember" data-email="${esc(a.email)}">Remove</button>`:''}</div>`).join('')}</div>
+   <h4 style="margin:20px 0 0">Add a member</h4>`+fld('Full name','name','','text','placeholder="First Last" autocomplete="off"')+fld('Vanderbilt email','email','','email','placeholder="first.last@vanderbilt.edu" autocomplete="off" autocapitalize="off"')+`<p class="help">They'll be a Member. ${isPrez?'Give them a title in Officers &amp; leadership.':'The President can give them a title.'} Then send them the HNub link so they can create a password.</p>`,
+  {submit:'Add member',onSubmit:async fd=>{
+    const name=gv(fd,'name'),email=gv(fd,'email').toLowerCase();
+    if(!name||!email)throw{message:'Enter their name and email.'};
+    if(!/^[^@\s]+@vanderbilt\.edu$/.test(email))throw{message:'Use their @vanderbilt.edu email.'};
+    if(al.some(a=>a.email===email))throw{message:'That email is already on the list.'};
+    try{await W('allowed',sb.from('allowed').insert({email,name:titleCase(name),is_officer:false,title:null}))}
+    catch(err){throw /row-level|permission|policy/i.test(err.message||'')?{message:'Adding members needs a quick database update first: run members-rooms-reminders.sql in Supabase.'}:err}
+    toast(`${titleCase(name)} can now sign up for HNub.`);setTimeout(membersSheet,60)}});
+}
+async function rmMember(b){
+  const email=b.dataset.email;
+  if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Tap again to remove';setTimeout(()=>{if(b.isConnected){b.dataset.armed='';b.textContent='Remove'}},4000);return}
+  b.disabled=true;b.textContent='Removing…';
+  try{await run(sb.from('allowed').delete().eq('email',email));await Promise.all([load('allowed'),load('profiles')]);
+    const ok=!(R.allowed||[]).some(a=>a.email===email);
+    if(!ok)throw{message:'Removing members needs a quick database update first: run members-rooms-reminders.sql in Supabase.'};
+    toast('Removed.');shDirty=false;membersSheet()}
+  catch(err){toast(errMsg(err));b.disabled=false;b.textContent='Remove';b.dataset.armed=''}
+}
 function setSheet(){
   if(!isPrez){toast('Only the President can change officers.');return}
   const pnm=em=>((R.profiles||[]).find(p=>p.email===em)||{}).name;const al=[...(R.allowed||[])].map(a=>({...a,name:pnm(a.email)||a.name})).sort((a,b)=>a.name.localeCompare(b.name));
@@ -1083,6 +1115,9 @@ document.addEventListener('click',async e=>{
   if(a==='iccaPick')return iccaPick();
   if(a==='iccaMove'){const d=iccaData(),set=d.set.filter(x=>S.songs.some(s=>s.id===x.song_id)),i=+b.dataset.i,j=i+ +b.dataset.v;if(j<0||j>=set.length)return;[set[i],set[j]]=[set[j],set[i]];try{await saveIcca({set:set.map(x=>({song_id:x.song_id}))})}catch(err){toast(errMsg(err))}return}
   if(a==='spin')return spinWheel();
+  if(a==='members')return membersSheet();
+  if(a==='rmMember')return rmMember(b);
+  if(a==='setRoom'){if(!admin)return;return roomSheet(find('events'))}
   if(a==='funDone'){markFunSeen();document.body.classList.remove('gated');location.hash='home';return}
   if(a==='pushOn')return pushOn(b);
   if(a==='pushOff')return pushOff(b);

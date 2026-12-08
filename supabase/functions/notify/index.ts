@@ -33,12 +33,39 @@ async function vapid() {
 const KIND: Record<string, string> = { absent: "can't make it", late: "arriving late", early: "leaving early" };
 const fmtDay = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const first = (n?: string | null) => (n || "Someone").split(" ")[0];
+const titleCase = (t: string) => String(t || "").replace(/(^|[\s\-\/(])(\p{L})/gu, (_m, a, b) => a + b.toUpperCase());
+const hm = (t: string) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
+const fmtT = (t: string) => { const [h, m] = String(t).split(":").map(Number); return `${h % 12 || 12}${m ? ":" + String(m).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`; };
+function chicagoNow() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, mins: Number(p.hour) * 60 + Number(p.minute) };
+}
+const addDay = (d: string, n: number) => { const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const isReh = (e: { type?: string; title?: string }) => e.type === "rehearsal" || /rehearsal/i.test(e.title || "");
+// members expected at an event: everyone except people with an approved "can't make it"
+async function expected(eventId: string) {
+  const ids = await memberIds();
+  const { data: out } = await db.from("conflicts").select("user_id").eq("event_id", eventId).eq("kind", "absent").eq("status", "approved");
+  const skip = new Set((out || []).map(c => c.user_id));
+  return ids.filter(i => !skip.has(i));
+}
+
+// ids of everyone currently on the members list (removed members are left out)
+async function memberIds() {
+  const { data: al } = await db.from("allowed").select("email");
+  const emails = (al || []).map(a => a.email);
+  if (!emails.length) return [];
+  const { data: pr } = await db.from("profiles").select("id").in("email", emails);
+  return (pr || []).map(p => p.id as string);
+}
 
 async function sendTo(userIds: string[] | "all", msg: { title: string; body: string; url: string; tag?: string }, except?: string) {
   const keys = await vapid();
   webpush.setVapidDetails("mailto:cameron.r.klein@vanderbilt.edu", keys.public_key, keys.private_key);
-  let q = db.from("push_subs").select("endpoint, p256dh, auth, user_id");
-  if (userIds !== "all") { if (!userIds.length) return 0; q = q.in("user_id", userIds); }
+  if (userIds === "all") userIds = await memberIds();
+  if (!userIds.length) return 0;
+  const q = db.from("push_subs").select("endpoint, p256dh, auth, user_id").in("user_id", userIds);
   const { data: subs } = await q;
   let sent = 0;
   await Promise.all((subs || []).filter(s => s.user_id !== except).map(async s => {
@@ -82,8 +109,9 @@ async function funPick() {
   const day = chicagoDay();
   const got = await db.from("fun_days").select("*").eq("day", day).maybeSingle();
   if (got.data) return got.data;
-  const { data: pr } = await db.from("profiles").select("id, name");
-  if (!pr || !pr.length) return null;
+  const ids = new Set(await memberIds());
+  const pr = ((await db.from("profiles").select("id, name")).data || []).filter(p => ids.has(p.id));
+  if (!pr.length) return null;
   const { data: recent } = await db.from("fun_days").select("user_id, tpl").order("day", { ascending: false }).limit(Math.max(10, pr.length));
   const skipPeople = new Set((recent || []).slice(0, Math.max(0, Math.floor(pr.length * 0.7))).map(r => r.user_id));
   let pool = pr.filter(p => !skipPeople.has(p.id)); if (!pool.length) pool = pr;
@@ -114,10 +142,34 @@ Deno.serve(async req => {
     const { kind, id } = body as { kind?: string; id?: string };
     if (kind === "key") return json({ publicKey: (await vapid()).public_key });
 
+    const cronOk = async () => {
+      const { data: cfg } = await db.from("push_config").select("cron_secret").eq("id", 1).maybeSingle();
+      return !!cfg?.cron_secret && req.headers.get("x-cron-secret") === cfg.cron_secret;
+    };
+
+    // event reminders, checked every 10 minutes by the database's scheduler:
+    // gigs and socials get one the evening before (8 PM), every event with a start time gets one an hour before
+    if (kind === "reminders") {
+      if (!(await cronOk())) return json({ error: "forbidden" }, 403);
+      const now = chicagoNow(), tmrw = addDay(now.day, 1);
+      const { data: evs } = await db.from("events").select("*").in("date", [now.day, tmrw]);
+      let sent = 0;
+      for (const e of evs || []) {
+        const title = titleCase(e.title);
+        if (!isReh(e) && e.date === tmrw && now.mins >= 20 * 60 && now.mins < 23 * 60 && await once("remind_eve:" + e.id))
+          sent += await sendTo(await expected(e.id), { title: `Tomorrow: ${title}`, body: `${e.start_t ? fmtT(e.start_t) : "Time TBA"}${e.loc ? " · " + e.loc : ""}`, url: "#home", tag: "rem-" + e.id });
+        if (e.date === now.day && e.start_t) {
+          const until = hm(e.start_t) - now.mins;
+          if (until > 0 && until <= 60 && await once("remind_hour:" + e.id))
+            sent += await sendTo(await expected(e.id), { title: `${title} at ${fmtT(e.start_t)}`, body: e.loc ? `In ${e.loc}` : "Location TBA", url: "#home", tag: "rem-" + e.id });
+        }
+      }
+      return json({ sent });
+    }
+
     // daily 9 AM Fun Wheel reminder, sent by the database's scheduler
     if (kind === "fun_daily") {
-      const { data: cfg } = await db.from("push_config").select("cron_secret").eq("id", 1).maybeSingle();
-      if (!cfg?.cron_secret || req.headers.get("x-cron-secret") !== cfg.cron_secret) return json({ error: "forbidden" }, 403);
+      if (!(await cronOk())) return json({ error: "forbidden" }, 403);
       const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hour12: false }));
       if (hour !== 9 && !body.force) return json({ skipped: "not 9 AM in Nashville" });
       await funPick();
@@ -130,13 +182,14 @@ Deno.serve(async req => {
     const { data: u } = await db.auth.getUser(jwt);
     const me = u?.user;
     if (!me) return json({ error: "not signed in" }, 401);
-    const { data: member } = await db.from("allowed").select("email").eq("email", (me.email || "").toLowerCase()).maybeSingle();
+    const { data: member } = await db.from("allowed").select("email, title, is_officer").eq("email", (me.email || "").toLowerCase()).maybeSingle();
     if (!member) return json({ error: "not a member" }, 403);
+    if (kind === "room" && !member.title && !member.is_officer) return json({ error: "board only" }, 403);
 
     if (kind === "fun_pick") return json({ fun: await funPick() });
 
     if (kind === "test") {
-      const n = await sendTo([me.id], { title: "HNub notifications are on", body: "You'll hear about announcements, forms, polls, elections, conflicts and birthdays.", url: "#profile", tag: "test" });
+      const n = await sendTo([me.id], { title: "HNub notifications are on", body: "You'll hear about announcements, events, rehearsal rooms, reminders, forms, polls, elections, conflicts and birthdays.", url: "#profile", tag: "test" });
       return json({ sent: n });
     }
 
@@ -154,13 +207,14 @@ Deno.serve(async req => {
     }
 
     if (!id) return json({ error: "missing id" }, 400);
-    const tbl: Record<string, string> = { announcement: "announcements", form: "forms", poll: "polls", election: "elections", event: "events", conflict_request: "conflicts", conflict_decision: "conflicts" };
+    const tbl: Record<string, string> = { announcement: "announcements", form: "forms", poll: "polls", election: "elections", event: "events", room: "events", conflict_request: "conflicts", conflict_decision: "conflicts" };
     const t = tbl[kind || ""];
     if (!t) return json({ error: "unknown kind" }, 400);
     const { data: r } = await db.from(t).select("*").eq("id", id).maybeSingle();
     if (!r) return json({ error: "not found" }, 404);
 
-    const key = kind === "conflict_decision" ? `${kind}:${id}:${r.status}` : `${kind}:${id}`;
+    if (kind === "room" && !r.loc) return json({ skipped: "no room" });
+    const key = kind === "conflict_decision" ? `${kind}:${id}:${r.status}` : kind === "room" ? `room:${id}:${r.loc}` : `${kind}:${id}`;
     if (!(await once(key))) return json({ skipped: true });
 
     let sent = 0;
@@ -169,6 +223,7 @@ Deno.serve(async req => {
     if (kind === "poll") sent = await sendTo("all", { title: `Find A Time: ${r.title}`, body: "Add your availability.", url: "#poll-" + id }, me.id);
     if (kind === "election") sent = await sendTo("all", { title: `Election: ${r.position}`, body: r.mode === "interest" ? "Sign up if you're interested." : "Video submissions are open.", url: "#elections" }, me.id);
     if (kind === "event") sent = await sendTo("all", { title: `New event: ${r.title}`, body: `${fmtDay(r.date)}${r.loc ? " · " + r.loc : ""}`, url: "#home" }, me.id);
+    if (kind === "room") sent = await sendTo(await expected(id), { title: `${titleCase(r.title)} is in ${r.loc}`, body: `${fmtDay(r.date)}${r.start_t ? " at " + fmtT(r.start_t) : ""}`, url: "#home", tag: "room-" + id }, me.id);
     if (kind === "conflict_request") {
       const { data: who } = await db.from("profiles").select("name").eq("id", r.user_id).maybeSingle();
       const { data: ev } = await db.from("events").select("title, date").eq("id", r.event_id).maybeSingle();
