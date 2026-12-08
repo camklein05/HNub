@@ -47,6 +47,7 @@ async function run(p){const {error}=await p;if(error)throw error}
 async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
 async function W(t,p){await run(p);await load(t)}
 const groupBy=(rows,key,val)=>{const m={};for(const r of rows||[]){(m[r.user_id]||(m[r.user_id]={id:r.user_id,[key]:{}}))[key][val(r).k]=val(r).v}return Object.values(m)};
+const titleCase=t=>String(t||'').replace(/(^|[\s\-\/(])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
 function derive(){
   const al=R.allowed||[],pr=R.profiles||[];
   const alBy=Object.fromEntries(al.map(a=>[a.email,a]));
@@ -55,7 +56,7 @@ function derive(){
   const idOf=title=>pr.find(p=>alBy[p.email]?.title===title)?.id||'';
   S.settings={president:idOf('President'),vp:idOf('Vice President'),titles:Object.fromEntries(pr.filter(p=>alBy[p.email]?.title).map(p=>[p.id,alBy[p.email].title]))};
   S.members=pr.map(p=>({...p}));
-  S.events=(R.events||[]).map(e=>({id:e.id,title:e.title,type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes}));
+  S.events=(R.events||[]).map(e=>({id:e.id,title:titleCase(e.title),type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes}));
   S.rsvps=groupBy(R.rsvps,'e',r=>({k:r.event_id,v:r.status}));
   S.att=groupBy(R.attendance,'e',r=>({k:r.event_id,v:r.status}));
   S.songs=R.songs||[];
@@ -234,12 +235,12 @@ function eventCard(ev){
   ${admin?`<div class="rsvp"><button class="link" data-act="editEvent" data-id="${esc(ev.id)}">Edit</button></div>`:''}</div></article>`;
 }
 function vHome(){
-  const up=upcoming(),shown=showAllUp?up:up.slice(0,4);
+  const up=upcoming(),shown=showAllUp?up:up.slice(0,2);
   const todo=S.forms.filter(f=>!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>e.open);
   const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
   return `<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span>${addBtn('addEvent','Add event')}</div>
   ${shown.length?shown.map(eventCard).join(''):empty('Nothing on the calendar yet.')}
-  ${up.length>4?`<button class="link" data-act="moreUp">${showAllUp?'Show fewer':`Show all ${up.length} upcoming`}</button>`:''}</section>
+  ${up.length>2?`<button class="ghost" data-act="moreUp">${showAllUp?'Show fewer':`See all ${up.length} upcoming events`}</button>`:''}</section>
   <section style="margin-top:0"><h2 style="margin-bottom:14px">Your to-dos</h2>
   ${todo.map(f=>`<div class="card row"><div><b>${esc(f.title)}</b>${f.due?`<div class="small ${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</div>`:''}</div><span class="sp"></span><button class="btn" data-act="fill" data-id="${esc(f.id)}">Fill out</button></div>`).join('')}
   ${polls.map(p=>`<div class="card row"><div><b>${esc(p.title)}</b><div class="small mut">Mark when you're free</div></div><span class="sp"></span><a class="btn" href="#poll-${esc(p.id)}">Add times</a></div>`).join('')}
@@ -524,7 +525,7 @@ const nul=v=>v===''?null:v;
 
 function evSheet(ev={}){
   sheet(ev.id?'Edit event':'New event',fld('Title','title',ev.title,'text','required placeholder="Tuesday rehearsal"')+sel('Type','type',Object.entries(TYPES),ev.type||'rehearsal')+fld('Date','date',ev.date||today(),'date','required')+`<div class="two">${fld('Starts','start',ev.start||'19:00','time')}${fld('Ends','end',ev.end||'','time')}</div>`+fld('Location','loc',ev.loc)+area('Notes','notes',ev.notes),
-  {onSubmit:fd=>W('events',sb.from('events').upsert({id:ev.id||uuid(),title:gv(fd,'title'),type:gv(fd,'type'),date:gv(fd,'date'),start_t:gv(fd,'start'),end_t:gv(fd,'end'),loc:gv(fd,'loc'),notes:gv(fd,'notes')})),
+  {onSubmit:fd=>W('events',sb.from('events').upsert({id:ev.id||uuid(),title:titleCase(gv(fd,'title')),type:gv(fd,'type'),date:gv(fd,'date'),start_t:gv(fd,'start'),end_t:gv(fd,'end'),loc:gv(fd,'loc'),notes:gv(fd,'notes')})),
    onDelete:ev.id?()=>W('events',sb.from('events').delete().eq('id',ev.id)):null});
 }
 /* ---------- audio compression (WAV/AIFF/big files -> MP3) ---------- */
