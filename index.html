@@ -68,7 +68,7 @@ main{padding:clamp(16px,3vw,36px) max(4vw,14px) 90px;max-width:1200px;width:100%
 <nav class="side" aria-label="Sections">
  <div class="brand"><img class="mark" src="hn-mark.png" alt="HN"><img class="wm" src="wordmark.png" alt="Harmonic Notion"><span class="sp"></span></div>
  <div class="navl" id="tabs">
-  <a href="#home">Home</a><a href="#profile">Profile</a><a href="#music">Music</a><a href="#attendance">Attendance</a><a href="#photos">Photos</a><a href="#tree">Family tree</a><a href="#people">People</a><a href="#forms">Forms</a><a href="#elections">Elections</a><a href="#when">Find a time</a><a href="#faq">FAQ</a>
+  <a href="#home">Home</a><a href="#profile">Profile</a><a href="#music">Music</a><a href="#attendance">Attendance</a><a href="#conflicts">Conflicts</a><a href="#photos">Photos</a><a href="#tree">Family tree</a><a href="#people">People</a><a href="#forms">Forms</a><a href="#elections">Elections</a><a href="#when">Find a time</a><a href="#faq">FAQ</a>
  </div>
  <div class="sidefoot"><button class="ghost small" data-act="settings" id="setbtn" hidden>Officers &amp; leadership</button><button class="link small" data-act="signout" style="display:block">Sign out</button><p class="small mut" style="margin:6px 0 0">HNub · Harmonic Notion</p></div>
 </nav>
@@ -267,6 +267,9 @@ body.playing main{padding-bottom:150px}body.playing #toast{bottom:96px}
 .plv{display:flex;align-items:center;gap:6px;flex:none}.plv span{font-size:12px;font-variant-numeric:tabular-nums;width:38px;text-align:right;color:var(--ink);font-weight:600}
 #pl-vol{width:110px;accent-color:var(--mg)}
 @media(max-width:560px){#player{flex-wrap:wrap;row-gap:6px}.plv{order:5;width:100%;padding-left:54px}#pl-vol{flex:1;width:auto}}
+.st{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;color:var(--mut)}
+.st-pending{color:var(--warn);border-color:rgba(255,181,71,.45)}.st-approved{color:var(--cy);border-color:rgba(43,228,238,.45)}.st-denied{color:var(--bad);border-color:rgba(255,91,107,.45)}
+.conf .kind{color:var(--mg);font-weight:600}
 .trow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.trow b{width:120px;font-weight:600;font-size:14px}.trow .tname{flex:1;min-width:120px;overflow-wrap:anywhere}
 .follow{position:sticky;top:0;z-index:1;background:var(--s1);margin:0 0 10px;padding:4px 0 8px;align-items:center}
 body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh - 124px)}body.playing .pdfv{height:calc(100vh - 330px);min-height:260px}
@@ -278,9 +281,9 @@ body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh -
 <div id="toast" hidden role="status"></div>
 <div id="drop" hidden><div><b>Drop to add photos</b><span>Photos or whole folders. They all go into the slideshow.</span></div></div>
 <input type="file" id="pf" accept="image/*" multiple hidden>
-<script src="config.js?v=1796702198"></script>
+<script src="config.js?v=1796703644"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script type="module" src="https://cdn.jsdelivr.net/npm/emoji-picker-element@1.29.1/index.js"></script>
-<script src="app.js?v=1796702198"></script>
+<script src="app.js?v=1796703644"></script>
 </body>
 </html>

@@ -23,7 +23,7 @@ const sb=(CFG.url&&CFG.key&&window.supabase)?window.supabase.createClient(CFG.ur
 let isPrez=false,me=null,myEmail='',admin=false,lead=false,painting=false,authMode='in',recovering=false;
 let songF='all',songQ='',faqQ='',curPoll=null,selCell=null,showAllUp=false;
 const R={};
-const S={settings:{},members:[],events:[],songs:[],ann:[],forms:[],elections:[],polls:[],rsvps:[],responses:[],cands:[],avail:[],att:[],faq:[],ask:[],photos:[],tree:[]};
+const S={conf:[],settings:{},members:[],events:[],songs:[],ann:[],forms:[],elections:[],polls:[],rsvps:[],responses:[],cands:[],avail:[],att:[],faq:[],ask:[],photos:[],tree:[]};
 const names={};let status='';
 
 const nm=id=>names[id]||(id===me?'You':'A member');
@@ -42,7 +42,7 @@ function upcoming(){return S.events.filter(e=>e.date>=today()).sort((a,b)=>(a.da
 function counts(eid){const c={yes:0,maybe:0,no:0};for(const r of S.rsvps){const v=(r.e||{})[eid];if(v)c[v]++}return c}
 
 /* ---------- data ---------- */
-const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree'];
+const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts'];
 async function run(p){const {error}=await p;if(error)throw error}
 async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
 async function W(t,p){await run(p);await load(t)}
@@ -67,6 +67,7 @@ function derive(){
   S.polls=(R.polls||[]).map(p=>({...p,fromH:p.from_h,toH:p.to_h,at:p.created_at}));
   S.avail=groupBy(R.availability,'p',r=>({k:r.poll_id,v:r.slots||[]}));
   S.faq=R.faq||[];S.ask=(R.questions||[]).map(q=>({...q,at:q.created_at}));
+  S.conf=R.conflicts||[];
   S.photos=(R.photos||[]).map(p=>({...p,at:p.created_at}));S.tree=R.tree||[];
 }
 
@@ -85,7 +86,7 @@ function render(){
   $('#setbtn').hidden=!isPrez;
   const on=document.querySelector('#tabs a.on'),tb=$('#tabs');if(on&&tb.scrollWidth>tb.clientWidth&&(on.offsetLeft<tb.scrollLeft||on.offsetLeft+on.offsetWidth>tb.scrollLeft+tb.clientWidth))tb.scrollLeft=on.offsetLeft-16;
   drawHero(r==='home');
-  const v={profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
+  const v={conflicts:vConf,profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
   let top=status?`<div class="note">${esc(status)}</div>`:'';
   const mp=prof(me);if(r==='home'&&mp.id&&!mp.avatar&&!mp.nickname&&!mp.hometown)top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Add a profile picture and a few fun facts so the group can get to know you.</span><button class="btn" data-act="editMe">Set up my profile</button></div>`;
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
@@ -228,11 +229,9 @@ function eventCard(ev){
   const d=pDate(ev.date),r=myRsvp(ev.id),c=counts(ev.id);
   return `<article class="ev"><div class="when"><b>${d.toLocaleDateString([],{weekday:'short'})}</b><span>${d.getDate()}</span><i>${d.toLocaleDateString([],{month:'short'})}</i></div>
   <div><span class="tag t-${esc(ev.type)}">${esc(TYPES[ev.type]||'Event')}</span><h3>${esc(ev.title)}</h3>
-  <p class="meta">${esc(fmtHM(ev.start))}${ev.end?' – '+esc(fmtHM(ev.end)):''}${ev.loc?' · '+esc(ev.loc):''}</p>
+  <p class="meta">${esc(fmtHM(ev.start))}${ev.end?' – '+esc(fmtHM(ev.end)):''} · ${ev.loc?esc(ev.loc):'Location TBA'}</p>
   ${ev.notes?`<p style="margin:0;white-space:pre-wrap;font-size:14px">${esc(ev.notes)}</p>`:''}
-  <div class="rsvp"><span class="seg">${['yes','maybe','no'].map(v=>`<button data-act="rsvp" data-id="${esc(ev.id)}" data-v="${v}" class="${r===v?'on':''}" aria-pressed="${r===v}">${{yes:'Going',maybe:'Maybe',no:"Can't"}[v]}</button>`).join(' ')}</span>
-  <button class="link" data-act="who" data-id="${esc(ev.id)}">${c.yes} going · ${c.maybe} maybe</button>
-  ${admin?`<button class="link" data-act="editEvent" data-id="${esc(ev.id)}">Edit</button>`:''}</div></div></article>`;
+  ${admin?`<div class="rsvp"><button class="link" data-act="editEvent" data-id="${esc(ev.id)}">Edit</button></div>`:''}</div></article>`;
 }
 function vHome(){
   const up=upcoming(),shown=showAllUp?up:up.slice(0,4);
@@ -245,7 +244,8 @@ function vHome(){
   ${todo.map(f=>`<div class="card row"><div><b>${esc(f.title)}</b>${f.due?`<div class="small ${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</div>`:''}</div><span class="sp"></span><button class="btn" data-act="fill" data-id="${esc(f.id)}">Fill out</button></div>`).join('')}
   ${polls.map(p=>`<div class="card row"><div><b>${esc(p.title)}</b><div class="small mut">Mark when you're free</div></div><span class="sp"></span><a class="btn" href="#poll-${esc(p.id)}">Add times</a></div>`).join('')}
   ${els.map(e=>`<div class="card row"><div><b>Election: ${esc(e.position)}</b><div class="small mut">Watch the speeches</div></div><span class="sp"></span><a class="ghost" href="#elections">Open</a></div>`).join('')}
-  ${!todo.length&&!polls.length&&!els.length?empty("You're all caught up."):''}
+  ${admin&&S.conf.some(c=>c.status==='pending')?`<div class="card row"><div><b>Conflict requests</b><div class="small mut">${S.conf.filter(c=>c.status==='pending').length} waiting for review</div></div><span class="sp"></span><a class="btn" href="#conflicts">Review</a></div>`:''}
+  ${!todo.length&&!polls.length&&!els.length&&!(admin&&S.conf.some(c=>c.status==='pending'))?empty("You're all caught up."):''}
   <div class="hd" style="margin-top:28px"><h2>Announcements</h2><span class="sp"></span>${addBtn('addAnn','Post')}</div>
   ${ann.length?ann.map(a=>`<article class="card ann">${a.pinned?'<div class="pin">PINNED</div>':''}<h3>${esc(a.title)}</h3><div class="small mut">${a.at?esc(new Date(a.at).toLocaleDateString([],{month:'short',day:'numeric'})):''}${a.by?' · '+esc(nm(a.by)):''}</div>${a.body?`<p>${esc(a.body)}</p>`:''}${admin?`<button class="link" data-act="editAnn" data-id="${esc(a.id)}">Edit</button>`:''}</article>`).join(''):empty('No announcements yet.')}</section></div>`;
 }
@@ -416,6 +416,39 @@ function vTree(){
    ${nodes.map(n=>{const p=pos[n.id];return `<button class="tn ${isRoot(n.id)?'root':''}" id="tn-${esc(n.id)}" style="left:${X(p.x)-NW/2}px;top:${Y(p.y)}px;width:${NW}px;height:${NH}px" data-act="editNode" data-id="${esc(n.id)}"><b>${esc(n.name)}</b><span>${esc(n.cls||'')}</span></button>`}).join('')}
   </div></div>`;
 }
+const KIND={absent:"Can't make it",late:'Arriving late',early:'Leaving early'};
+const STATUS={pending:'Pending',approved:'Approved',denied:'Denied'};
+const evLabel=e=>e?`${fmtDay(e.date)} · ${e.title}${e.start?' · '+fmtHM(e.start):''}`:'An event that was removed';
+function confCard(c,review){const e=S.events.find(x=>x.id===c.event_id);
+  return `<div class="card conf"><div class="row"><div style="flex:1;min-width:200px">${review?`<div class="row" style="flex-wrap:nowrap;gap:8px;margin-bottom:4px">${avatar(c.user_id)}<div><b>${esc(nm(c.user_id))}</b>${nick(c.user_id)?'<br>'+nick(c.user_id):''}</div></div>`:''}
+   <b style="display:block">${esc(evLabel(e))}</b><div class="small"><span class="kind">${esc(KIND[c.kind]||'Conflict')}</span>${c.detail?' · '+esc(c.detail):''}</div>${c.reason?`<p class="small" style="margin:6px 0 0;white-space:pre-wrap;color:#d4d4d8">${esc(c.reason)}</p>`:''}</div>
+   <span class="st st-${esc(c.status)}">${esc(STATUS[c.status]||c.status)}</span></div>
+   ${review&&c.status==='pending'?`<div class="row" style="margin-top:10px"><button class="btn" data-act="confOk" data-id="${esc(c.id)}">Approve</button><button class="ghost" data-act="confNo" data-id="${esc(c.id)}">Deny</button></div>`:''}
+   ${review&&c.status!=='pending'?`<button class="link small" data-act="confReset" data-id="${esc(c.id)}">Undo decision</button>`:''}
+   ${!review&&c.status==='pending'?`<button class="link small danger" data-act="confDel" data-id="${esc(c.id)}">Withdraw request</button>`:''}</div>`}
+function vConf(){
+  const dt=c=>(S.events.find(e=>e.id===c.event_id)||{}).date||'';
+  const mine=S.conf.filter(c=>c.user_id===me).sort((a,b)=>dt(a).localeCompare(dt(b)));
+  const pend=S.conf.filter(c=>c.status==='pending').sort((a,b)=>dt(a).localeCompare(dt(b)));
+  const done=S.conf.filter(c=>c.status!=='pending'&&dt(c)>=today()).sort((a,b)=>dt(a).localeCompare(dt(b)));
+  return head('Conflicts',`<button class="btn" data-act="addConf">Request a conflict</button>`)+`<p class="mut" style="margin:-4px 0 18px">Can't make a rehearsal or event, or need to come late or leave early? Request it here and an officer will approve it.</p>`+
+   (admin?`<section><h2 style="margin-bottom:10px">To review (${pend.length})</h2>${pend.length?pend.map(c=>confCard(c,true)).join(''):empty('No requests waiting.')}</section>
+     ${done.length?`<section><h2 style="margin-bottom:10px">Decided, upcoming</h2>${done.map(c=>confCard(c,true)).join('')}</section>`:''}`:'')+
+   `<section><h2 style="margin-bottom:10px">My requests</h2>${mine.length?mine.map(c=>confCard(c,false)).join(''):empty("You haven't requested any conflicts.")}</section>`;
+}
+function confSheet(){
+  const up=upcoming();if(!up.length){toast('There are no upcoming events to request a conflict for.');return}
+  sheet('Request a conflict',sel('Event','event',up.map(e=>[e.id,evLabel(e)]),up[0].id)+sel('Conflict','kind',Object.entries(KIND),'absent')+
+   fld('Details (optional)','detail','','text','placeholder="e.g. arriving around 8:30"')+area('Reason','reason','','required placeholder="Midterm, work shift, doctor appointment…"')+`<p class="help">Only officers see your reason.</p>`,
+  {submit:'Send request',onSubmit:async fd=>{const ev=gv(fd,'event');if(S.conf.some(c=>c.user_id===me&&c.event_id===ev&&c.status!=='denied'))throw{message:'You already have a request for that event.'};
+    await W('conflicts',sb.from('conflicts').insert({event_id:ev,user_id:me,kind:gv(fd,'kind'),detail:gv(fd,'detail'),reason:gv(fd,'reason')}).then(r=>{if(r.error&&/conflicts/.test(r.error.message))r.error={message:'Conflicts need a quick database update first: ask Cameron to run conflicts-rehearsals.sql.'};return r}))}});
+}
+async function decideConf(id,status){const c=S.conf.find(x=>x.id===id);if(!c)return;
+  try{await W('conflicts',sb.from('conflicts').update({status,decided_by:status==='pending'?null:me}).eq('id',id));
+    if(c.kind==='absent'){const cur=(docOf('att',c.user_id).e||{})[c.event_id];
+      if(status==='approved'&&!cur)await W('attendance',sb.from('attendance').upsert({event_id:c.event_id,user_id:c.user_id,status:'x'}));
+      if(status!=='approved'&&cur==='x')await W('attendance',sb.from('attendance').delete().match({event_id:c.event_id,user_id:c.user_id}))}
+  }catch(e){toast(errMsg(e))}}
 function vForms(){
   const fs=[...S.forms].sort((a,b)=>String(a.due||'9').localeCompare(String(b.due||'9')));
   return head('Forms & to-dos',addBtn('addForm','New form',canLead()))+
@@ -678,7 +711,7 @@ function whoSheet(ev){
 function attSheet(ev){
   const ms=[...S.members].sort(byName);
   const cur=uid=>(docOf('att',uid).e||{})[ev.id];
-  sheet(`Attendance: ${ev.title}`,`<p class="small mut" style="margin-top:0">${esc(fmtDay(ev.date))} · taps save instantly.</p>`+(ms.length?ms.map(m=>`<div class="attrow"><b>${esc(nm(m.id))} ${nick(m.id)}</b><span class="seg">${ATT.map(([k,l])=>`<button type="button" data-act="mark" data-id="${esc(ev.id)}" data-u="${esc(m.id)}" data-v="${k}" class="${cur(m.id)===k?'on':''}">${l}</button>`).join(' ')}</span></div>`).join(''):empty('Nobody is on the roster yet.')),
+  sheet(`Attendance: ${ev.title}`,`<p class="small mut" style="margin-top:0">${esc(fmtDay(ev.date))} · taps save instantly.</p>`+(ms.length?ms.map(m=>`<div class="attrow"><b>${esc(nm(m.id))} ${nick(m.id)}${(()=>{const c=S.conf.find(c=>c.user_id===m.id&&c.event_id===ev.id&&c.status==='approved');return c?` <span class="st st-approved">${esc(KIND[c.kind])}</span>`:''})()}</b><span class="seg">${ATT.map(([k,l])=>`<button type="button" data-act="mark" data-id="${esc(ev.id)}" data-u="${esc(m.id)}" data-v="${k}" class="${cur(m.id)===k?'on':''}">${l}</button>`).join(' ')}</span></div>`).join(''):empty('Nobody is on the roster yet.')),
   {extra:ms.length?`<button type="button" class="ghost" id="allp">Mark the rest present</button>`:''});
   const b=$('#allp');if(b)b.onclick=async()=>{b.disabled=true;const rows=ms.filter(m=>!cur(m.id)).map(m=>({event_id:ev.id,user_id:m.id,status:'p'}));
     try{if(rows.length)await W('attendance',sb.from('attendance').upsert(rows));rows.forEach(r=>document.querySelector(`[data-act=mark][data-u="${CSS.escape(r.user_id)}"][data-v=p]`)?.classList.add('on'));b.textContent='Done ✓'}catch(e){$('#sherr').textContent=errMsg(e)}};
@@ -720,6 +753,11 @@ document.addEventListener('click',async e=>{
   if(a==='songf'){songF=b.dataset.v;return render()}
   if(a==='photo')return photoSheet(find('photos'));
   if(a==='play')return playTrack(id,b.dataset.p);
+  if(a==='addConf')return confSheet();
+  if(a==='confOk')return decideConf(id,'approved');
+  if(a==='confNo')return decideConf(id,'denied');
+  if(a==='confReset')return decideConf(id,'pending');
+  if(a==='confDel'){try{await W('conflicts',sb.from('conflicts').delete().eq('id',id))}catch(err){toast(errMsg(err))}return}
   if(a==='viewSheet')return viewSheet(find('songs'));
   if(a==='upload')return $('#pf').click();
   if(['addForm','editForm','addPoll','editPoll'].includes(a)&&!canLead()){toast('Only the President or Vice President can do that.');return}
