@@ -372,7 +372,7 @@ function vProfile(){
   ${mine?'<div style="margin-top:24px"><button class="ghost" data-act="signout">Sign out</button></div>':''}`;
 }
 function vTree(){
-  const head_=head('Family tree',`<button class="btn" data-act="addNode">+ Add someone</button>`)+`<p class="mut" style="margin:-4px 0 18px">Bigs and littles across every class, alumni included. Tap anyone to edit.</p>`;
+  const head_=head('Family Tree',`<button class="btn" data-act="addNode">+ Add someone</button>`)+`<p class="mut" style="margin:-4px 0 18px">Bigs and littles across every class, alumni included. Tap anyone to edit.</p>`;
   if(!S.tree.length)return head_+empty('Start the tree: add the oldest big you know, then their littles.');
   const byId=Object.fromEntries(S.tree.map(n=>[n.id,n]));
   const B1=n=>byId[n.big]&&n.big!==n.id?n.big:null;
@@ -478,7 +478,7 @@ function vElect(){
   return head('Elections',isPrez?'<button class="ghost" data-act="addElection">+ Open a position</button>':'')+
    (S.elections.length?[...S.elections].sort((a,b)=>(b.open?1:0)-(a.open?1:0)||String(b.created_at||'').localeCompare(String(a.created_at||''))).map(card).join(''):empty('No positions are open right now.'));
 }
-function vFaq(){return head('FAQ',`<button class="btn" data-act="ask">Ask a question</button>`+addBtn('addFaq','Add answer'))+`<input class="search" id="faqq" type="search" placeholder="Search questions" value="${esc(faqQ)}" aria-label="Search FAQ"><div id="faqlist"></div>`}
+function vFaq(){return head('Questions?',`<button class="btn" data-act="ask">Ask a question</button>`+addBtn('addFaq','Add answer'))+`<input class="search" id="faqq" type="search" placeholder="Search questions" value="${esc(faqQ)}" aria-label="Search FAQ"><div id="faqlist"></div>`}
 function drawFaq(){
   const el=$('#faqlist');if(!el)return;const q=faqQ.toLowerCase();
   const list=S.faq.filter(f=>!q||(f.q+' '+f.a).toLowerCase().includes(q)).sort((a,b)=>String(a.q).localeCompare(String(b.q)));
@@ -760,7 +760,7 @@ const TITLES=['President','Vice President','Music Director','Treasurer','PR Chai
 function setSheet(){
   if(!isPrez){toast('Only the President can change officers.');return}
   const al=[...(R.allowed||[])].sort((a,b)=>a.name.localeCompare(b.name));
-  sheet('Officers & leadership',`<p class="help" style="margin-top:0">Anyone with a title other than Member is an officer: they can post events, songs and announcements, take attendance, answer FAQs and run elections. Only the President and Vice President launch forms and Find-a-time polls, and only the President can change this list.</p>`+
+  sheet('Officers & leadership',`<p class="help" style="margin-top:0">Anyone with a title other than Member is an officer: they can post events, songs and announcements, take attendance, answer Questions? and run elections. Only the President and Vice President launch forms and Find-a-time polls, and only the President can change this list.</p>`+
    `<div style="overflow-x:auto"><table><thead><tr><th>Member</th><th>Title</th></tr></thead><tbody>${al.map((a,i)=>`<tr><td style="overflow-wrap:anywhere">${esc(a.name)}<div class="small mut">${esc(a.email)}</div></td><td><select name="t${i}" aria-label="Title for ${esc(a.name)}" style="padding:8px;border-radius:8px;background:var(--bg);border:1px solid var(--line);min-width:128px;max-width:100%">${[['','Member'],...TITLES.map(t=>[t,t])].map(([k,l])=>`<option value="${esc(k)}" ${(a.title||'')===k?'selected':''}>${esc(l)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`,
   {wide:true,onSubmit:async fd=>{
     const next=al.map((a,i)=>({a,t:gv(fd,'t'+i)||null}));
@@ -795,7 +795,7 @@ function nodeSheet(n={}){
      await W('tree',sb.from('tree').upsert({id:n.id||uuid(),name:gv(fd,'name'),cls:gv(fd,'cls'),big,big2}))},
    onDelete:n.id?async()=>{await run(sb.from('tree').update({big:n.big||null}).eq('big',n.id));await run(sb.from('tree').update({big2:null}).eq('big2',n.id));await W('tree',sb.from('tree').delete().eq('id',n.id))}:null});
 }
-function askSheet(){sheet('Ask a question',area('Your question','q','','required')+`<p class="help">An officer will answer it here in the FAQ.</p>`,{submit:'Ask',onSubmit:fd=>W('questions',sb.from('questions').insert({q:gv(fd,'q'),by:me}))})}
+function askSheet(){sheet('Ask a question',area('Your question','q','','required')+`<p class="help">An officer will answer it here in Questions?.</p>`,{submit:'Ask',onSubmit:fd=>W('questions',sb.from('questions').insert({q:gv(fd,'q'),by:me}))})}
 function faqSheet(f={},fromAsk){
   sheet(fromAsk?'Answer question':f.id?'Edit answer':'Add answer',area('Question','q',f.q,'required style="min-height:60px"')+area('Answer','a',fromAsk?'':f.a,'required'),
   {onSubmit:async fd=>{await W('faq',sb.from('faq').upsert({id:fromAsk||!f.id?uuid():f.id,q:gv(fd,'q'),a:gv(fd,'a')}));if(fromAsk)await W('questions',sb.from('questions').delete().eq('id',f.id))},
