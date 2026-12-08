@@ -370,6 +370,46 @@ main .getapp{max-width:none}.gicon{width:52px;height:52px;border-radius:12px;fle
 body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh - 124px)}body.playing .pdfv{height:calc(100vh - 330px);min-height:260px}
 .pdfv{width:100%;height:72vh;border:0;border-radius:10px;background:#fff;display:block}
 .lb{max-width:100%;max-height:70vh;display:block;margin:0 auto;border-radius:10px}
+
+/* family tree v2 */
+.ttools{display:flex;align-items:center;gap:10px;margin:0 0 14px;flex-wrap:wrap}
+.zoom{display:inline-flex;gap:6px}.zoom .ghost{min-width:40px}
+.fam{overflow:auto;padding:8px 0 22px;margin:0 -4px 8px;-webkit-overflow-scrolling:touch;cursor:grab;
+  background:radial-gradient(ellipse at 30% 0%,rgba(43,228,238,.06),transparent 60%),radial-gradient(ellipse at 80% 100%,rgba(255,63,200,.06),transparent 60%);border-radius:20px}
+.fam.drag{cursor:grabbing}
+.tzoom{position:relative}
+.tcanvas{transform-origin:0 0}
+.tcanvas svg{filter:drop-shadow(0 0 5px rgba(43,228,238,.25))}
+.tcanvas svg path{fill:none;stroke-width:2.2;stroke-linecap:round;opacity:.9}
+.tcanvas svg path.top{stroke:rgba(255,255,255,.16)!important;stroke-width:2;stroke-dasharray:2 7}
+.tcanvas svg path.co{stroke-width:2.4;stroke-dasharray:none;opacity:.95}
+.tn2{position:absolute;display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;padding:0;color:var(--ink);cursor:pointer;font:inherit;-webkit-tap-highlight-color:transparent}
+.tn2 .ring{padding:3px;border-radius:50%;background:var(--s2);box-shadow:0 0 0 1px var(--line),0 8px 20px rgba(0,0,0,.45);transition:transform .15s}
+.tn2.root .ring{background:conic-gradient(from 200deg,var(--cy),var(--mg),var(--cy));box-shadow:0 0 18px rgba(43,228,238,.25),0 8px 20px rgba(0,0,0,.45)}
+.tn2:hover .ring,.tn2:focus-visible .ring{transform:scale(1.06)}
+.tn2 .av.tv{width:62px;height:62px;font-size:19px;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg);margin:0}
+.av.ini{background:linear-gradient(135deg,#1d3d42,#3d1d36);color:#fff;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.tn2 b{font-size:13.5px;font-weight:650;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-shadow:0 1px 6px #000}
+i.cls{font-style:normal;font-size:11px;font-weight:600;color:var(--mut);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.tn2.flash .ring{animation:flash 1.6s ease}
+/* list view */
+.tl-wrap{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));align-items:start}
+.tl-fam{background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:14px 12px 10px;margin:0}
+.tl,.tl ul{list-style:none;margin:0;padding:0}
+.tl ul{margin-left:21px;padding-left:14px}
+.tl ul>li::after{content:"";position:absolute;left:-14px;top:0;bottom:0;width:2px;background:linear-gradient(var(--cy),var(--mg));opacity:.85}
+.tl ul>li:last-child::after{bottom:auto;height:25px}
+.tl li{position:relative}
+.tl ul>li::before{content:"";position:absolute;left:-14px;top:24px;width:12px;height:2px;background:linear-gradient(90deg,var(--cy),var(--mg))}
+.tl-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:6px 4px;border-radius:12px;color:var(--ink);text-align:left;font:inherit;cursor:pointer}
+.tl-row:hover{background:rgba(255,255,255,.04)}
+.tl-row .av.tl-av{width:36px;height:36px;font-size:12px;margin:0;flex:none}
+.tl>li>.tl-row .av.tl-av{width:42px;height:42px;box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--cy)}
+.tl-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
+.tl-txt b{font-size:14.5px;font-weight:600}
+.tl-txt>span{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tl-co{font-size:11.5px;color:var(--mg)}
+
 </style>
 <div class="sh" id="sh" hidden></div>
 <div id="player" hidden role="region" aria-label="Track player"><button id="pl-pp" class="plb" aria-label="Pause">❚❚</button><div class="plm"><div class="plt"><b id="pl-t"></b><span id="pl-p"></span></div><div class="pls"><span id="pl-c">0:00</span><input type="range" id="pl-seek" min="0" step="0.1" value="0" aria-label="Seek"><span id="pl-d">0:00</span></div></div><div class="plv"><label for="pl-vol" class="small mut">Vol</label><input type="range" id="pl-vol" min="0" max="300" step="5" value="100" aria-label="Volume, 0 to 300 percent"><span id="pl-vl">100%</span></div><button id="pl-b" class="plx" aria-label="Back 10 seconds">−10s</button><button id="pl-sp" class="plx" aria-label="Playback speed">1×</button><button id="pl-lp" class="plx" aria-label="Loop">Loop</button><button id="pl-x" class="plx" aria-label="Close player">✕</button></div>
@@ -379,6 +419,6 @@ body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh -
 <input type="file" id="pf" accept="image/*" multiple hidden>
 <script src="config.js?v=1796749791"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
-<script src="app.js?v=1796753162"></script>
+<script src="app.js?v=1796753411"></script>
 </body>
 </html>

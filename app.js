@@ -115,7 +115,7 @@ function render(){
   if(previewAlum&&realPrez)top+=`<div class="note previewbar"><span style="flex:1"><b>Alumni preview.</b> This is what alumni see. Only you can see this preview.</span><button class="btn" data-act="exitPreview">Exit preview</button></div>`;
   const mp=prof(me);if(r==='home'&&mp.id&&!mp.avatar&&!mp.nickname&&!mp.hometown)top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Add a profile picture and a few fun facts so the group can get to know you.</span><button class="btn" data-act="editMe">Set up my profile</button></div>`;
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
-  if(r==='music')drawSongs();if(r==='faq')drawFaq();
+  if(r==='music')drawSongs();if(r==='faq')drawFaq();if(r==='tree')layoutTree();
 }
 window.addEventListener('hashchange',()=>{$('#gtip').hidden=true;selCell=null;closeSheet();render();scrollTo(0,0)});
 const addBtn=(act,label,ok=admin)=>ok?`<button class="ghost" data-act="${act}">+ ${esc(label)}</button>`:'';
@@ -680,31 +680,64 @@ function vTree(){
   const forest=units(rootList).map(build);
   // anything left over (loops) becomes its own family
   for(const n of S.tree)if(!placed.has(n.id))forest.push(build([n]));
-  const SW=184,RH=132,NW=164,NH=74,PAD=18,GAP=0.25;
-  const pos={},nodes=[],labels=[];let depthMax=0;
+  // people in the tree who are also on HNub get their profile photo
+  const key=t=>String(t||'').toLowerCase().replace(/[^a-z]/g,'');
+  const pid={};for(const p of (R.profiles||[]))pid[key(p.name||names[p.id])]=p.id;
+  const face=(n,cls)=>{const id=pid[key(n.name)];if(id)return avatar(id,cls);const ini=String(n.name||'?').split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();return `<span class="av ini ${cls}" aria-hidden="true">${esc(ini)}</span>`};
+  const tools=`<div class="ttools"><span class="segv"><button data-act="treeView" data-v="tree" class="${treeView==='tree'?'on':''}">Tree</button><button data-act="treeView" data-v="list" class="${treeView==='list'?'on':''}">List</button></span>${treeView==='tree'?`<span class="sp"></span><span class="zoom"><button class="ghost small" data-act="tzoom" data-v="-1" aria-label="Zoom out">−</button><button class="ghost small" data-act="tzoom" data-v="0">Fit</button><button class="ghost small" data-act="tzoom" data-v="1" aria-label="Zoom in">+</button></span>`:''}</div>`;
+  if(treeView==='list'){
+    const kids=id=>S.tree.filter(c=>c.id!==id&&(B1(c)===id||B2(c)===id)).sort(srt);
+    const seen=new Set();
+    const row=(n,from)=>{const other=B2(n)?(B1(n)===from?B2(n):B1(n)):null,ref=seen.has(n.id);seen.add(n.id);
+      const co=other&&byId[other]?`<span class="tl-co">co-little with ${esc(String(byId[other].name).split(' ')[0])}</span>`:'';
+      const ch=ref?'':kids(n.id).map(c=>row(c,n.id)).join('');
+      return `<li><button class="tl-row" data-act="treeTap" data-id="${esc(n.id)}">${face(n,'tl-av')}<span class="tl-txt"><b>${esc(n.name)}</b><span>${n.cls?`<i class="cls">${esc(n.cls)}</i>`:''}${co}${ref?'<span class="tl-co">(shown above)</span>':''}</span></span></button>${ch?`<ul>${ch}</ul>`:''}</li>`};
+    const roots=S.tree.filter(n=>!B1(n)).sort(srt);
+    const rest=()=>S.tree.filter(n=>!seen.has(n.id));
+    let out=roots.map(r=>`<section class="tl-fam"><ul class="tl">${row(r,null)}</ul></section>`).join('');
+    while(rest().length){const n=rest()[0];out+=`<section class="tl-fam"><ul class="tl">${row(n,null)}</ul></section>`}
+    return head_+tools+`<div class="tl-wrap">${out}</div>`;
+  }
+  const SW=150,RH=178,NW=132,NH=134,PAD=24,GAP=0.45;
+  const pos={},nodes=[];let depthMax=0;
   const place=(t,x0,d)=>{depthMax=Math.max(depthMax,d);const cx=x0+t.w/2;
     t.u.forEach((n,k)=>{const x=t.u.length===2?cx+(k?0.5:-0.5):cx;pos[n.id]={x,y:d};nodes.push(n)});
     const wM=sumW(t.M);let x=cx-wM/2;for(const c of t.M){place(c,x,d+1);x+=c.w}
     x=cx-wM/2-sumW(t.L);for(const c of t.L){place(c,x,d+1);x+=c.w}
     x=cx+wM/2;for(const c of t.R){place(c,x,d+1);x+=c.w}};
   let x=0;for(const t of forest){place(t,x,0);x+=t.w+GAP}
-  const W=(x-GAP)*SW+PAD*2,H=(depthMax+1)*RH+10;
-  const X=v=>PAD+v*SW,Y=d=>10+d*RH;
+  const W=Math.round((x-GAP)*SW+PAD*2),H=(depthMax+1)*RH-RH+NH+24;
+  const X=v=>PAD+v*SW,Y=d=>12+d*RH,AV=34; // avatar centre is AV px below the node's top
   let lines='',defs='',gi=0;
+  const grad=(x1,y1,x2,y2,c1,c2)=>{const g='tg'+(gi++);defs+=`<linearGradient id="${g}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2+.01}"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>`;return `url(#${g})`};
   const tops=nodes.filter(n=>!B1(n)).map(n=>X(pos[n.id].x)).sort((a,b)=>a-b);
-  for(let k=1;k<tops.length;k++)lines+=`<path d="M${tops[k-1]+NW/2} ${Y(0)+NH/2}H${tops[k]-NW/2}" class="top"/>`;
+  for(let k=1;k<tops.length;k++)lines+=`<path d="M${tops[k-1]+40} ${Y(0)+AV}H${tops[k]-40}" class="top"/>`;
   for(const n of nodes){const a=B1(n),b=B2(n),p=pos[n.id];if(!a)continue;
-    const cx=X(p.x),cy=Y(p.y);
-    for(const big of [a,b].filter(Boolean)){const q=pos[big];if(!q)continue;const bx=X(q.x),by=Y(q.y)+NH;
-      if(b){const g='cog'+(gi++);defs+=`<linearGradient id="${g}" gradientUnits="userSpaceOnUse" x1="${bx}" y1="${by}" x2="${cx}" y2="${cy}"><stop offset="0" stop-color="${big===a?'#2be4ee':'#ff3fc8'}"/><stop offset="1" stop-color="#d4d4d8"/></linearGradient>`;const pa=pos[a],pb=pos[b],adj=pa&&pb&&pa.y===pb.y&&Math.abs(pa.x-pb.x)===1;
-        lines+=adj?`<line x1="${bx}" y1="${by}" x2="${cx}" y2="${cy}" class="co" stroke="url(#${g})"/>`:`<path class="co far" d="M${bx} ${by}C${bx} ${by+60} ${cx} ${cy-60} ${cx} ${cy}" stroke="url(#${g})"/>`}
-      else{const my=(by+cy)/2;lines+=`<path d="M${bx} ${by}V${my}H${cx}V${cy}" />`}}}
+    const cx=X(p.x),cy=Y(p.y)+4;
+    for(const big of [a,b].filter(Boolean)){const q=pos[big];if(!q)continue;const bx=X(q.x),by=Y(q.y)+NH-6,my=(by+cy)/2;
+      const c1=b?(big===a?'#2be4ee':'#ff3fc8'):'#2be4ee',c2=b?'#e9e9ee':'#ff3fc8';
+      lines+=`<path class="${b?'co':''}" d="M${bx} ${by}C${bx} ${my} ${cx} ${my} ${cx} ${cy}" style="stroke:${grad(bx,by,cx,cy,c1,c2)}"/>`}}
   const isRoot=id=>!B1(byId[id]);
-  return head_+`<div class="fam"><div class="tcanvas" style="width:${W}px;height:${H}px">
+  return head_+tools+`<div class="fam" id="fam"><div class="tzoom" id="tzoom"><div class="tcanvas" id="tcanvas" data-w="${W}" data-h="${H}" style="width:${W}px;height:${H}px">
    <svg width="${W}" height="${H}" aria-hidden="true"><defs>${defs}</defs>${lines}</svg>
-   ${nodes.map(n=>{const p=pos[n.id];return `<button class="tn ${isRoot(n.id)?'root':''}" id="tn-${esc(n.id)}" style="left:${X(p.x)-NW/2}px;top:${Y(p.y)}px;width:${NW}px;height:${NH}px" data-act="editNode" data-id="${esc(n.id)}"><b>${esc(n.name)}</b><span>${esc(n.cls||'')}</span></button>`}).join('')}
-  </div></div>`;
+   ${nodes.map(n=>{const p=pos[n.id];return `<button class="tn2 ${isRoot(n.id)?'root':''}" id="tn-${esc(n.id)}" style="left:${X(p.x)-NW/2}px;top:${Y(p.y)}px;width:${NW}px;height:${NH}px" data-act="treeTap" data-id="${esc(n.id)}"><span class="ring">${face(n,'tv')}</span><b>${esc(n.name)}</b>${n.cls?`<i class="cls">${esc(n.cls)}</i>`:''}</button>`}).join('')}
+  </div></div></div>`;
 }
+let treeView=(()=>{const d=innerWidth<700?'list':'tree';try{return localStorage.getItem('hnub-treeview')||d}catch(e){return d}})(),treeZoom=null;
+function layoutTree(){
+  const fam=$('#fam'),z0=$('#tzoom'),cv=$('#tcanvas');if(!fam||!cv)return;
+  const W=+cv.dataset.w,H=+cv.dataset.h,fit=Math.min(1,(fam.clientWidth-2)/W);
+  const z=Math.max(.3,Math.min(1.6,treeZoom??fit));
+  cv.style.transform=`scale(${z})`;z0.style.width=W*z+'px';z0.style.height=H*z+'px';
+  z0.style.margin=W*z<fam.clientWidth?'0 auto':'0';
+}
+addEventListener('resize',()=>{if(location.hash==='#tree'&&treeZoom==null)layoutTree()});
+// drag the tree around with a mouse (touch already scrolls)
+document.addEventListener('pointerdown',e=>{const f=e.target.closest('#fam');if(!f||e.pointerType!=='mouse'||e.button!==0||e.target.closest('.tn2'))return;
+  const sx=e.clientX,sy=e.clientY,l=f.scrollLeft,t=f.scrollTop;f.classList.add('drag');
+  const mv=ev=>{f.scrollLeft=l-(ev.clientX-sx);f.scrollTop=t-(ev.clientY-sy)},up=()=>{f.classList.remove('drag');removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};
+  addEventListener('pointermove',mv);addEventListener('pointerup',up)});
+
 const KIND={absent:"Can't make it",late:'Arriving late',early:'Leaving early'};
 const STATUS={pending:'Pending',approved:'Approved',denied:'Denied'};
 const evLabel=e=>e?`${fmtDay(e.date)} · ${e.title}${e.start?' · '+fmtHM(e.start):''}`:'An event that was removed';
@@ -1216,7 +1249,9 @@ document.addEventListener('click',async e=>{
     addForm:()=>formSheet(),editForm:()=>formSheet(find('forms')),fill:()=>fillSheet(find('forms')),resp:()=>respSheet(find('forms')),
     addElection:()=>elSheet(),editElection:()=>elSheet(find('elections')),run:()=>runSheet(find('elections')),takeAtt:()=>lead?attSheet(find('events')):toast('Only the President and VP take attendance.'),
     addPoll:()=>pollSheet(),editPoll:()=>pollSheet(find('polls')),editMe:()=>meSheet(),settings:()=>setSheet(),
-    addNode:()=>admin&&nodeSheet(),jumpNode:()=>{const el=document.getElementById('tn-'+id);if(el){el.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')}},editNode:()=>admin?nodeSheet(find('tree')):null,ask:()=>askSheet(),addFaq:()=>core&&faqSheet(),editFaq:()=>lead&&faqSheet(find('faq')),answer:()=>core&&faqSheet(find('ask'),true)})[a]?.();
+    addNode:()=>admin&&nodeSheet(),jumpNode:()=>{const el=document.getElementById('tn-'+id);if(el){el.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')}},editNode:()=>admin?nodeSheet(find('tree')):null,treeTap:()=>{const n=find('tree');if(!n)return;if(admin)return nodeSheet(n);const k=t=>String(t||'').toLowerCase().replace(/[^a-z]/g,''),p=(R.profiles||[]).find(p=>k(p.name||names[p.id])===k(n.name));if(p)location.hash='profile-'+p.id;else toast(`${n.name}${n.cls?' · '+n.cls:''}`)},
+    treeView:()=>{treeView=b.dataset.v;try{localStorage.setItem('hnub-treeview',treeView)}catch(e){};render()},
+    tzoom:()=>{const cv=$('#tcanvas'),fam=$('#fam');if(!cv)return;const v=+b.dataset.v,cur=treeZoom??Math.min(1,(fam.clientWidth-2)/+cv.dataset.w);treeZoom=v===0?null:Math.max(.3,Math.min(1.6,cur*(v>0?1.25:.8)));layoutTree()},ask:()=>askSheet(),addFaq:()=>core&&faqSheet(),editFaq:()=>lead&&faqSheet(find('faq')),answer:()=>core&&faqSheet(find('ask'),true)})[a]?.();
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sh').hidden)askClose();if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('dz')){e.preventDefault();$('#pf').click()}});
 document.addEventListener('input',e=>{if(e.target.id==='songq'){songQ=e.target.value;drawSongs()}if(e.target.id==='faqq'){faqQ=e.target.value;drawFaq()}});
