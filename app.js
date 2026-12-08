@@ -279,16 +279,21 @@ function drawSongs(){
    return `<article class="card" style="margin:0"><span class="tag">${esc(STAT[s.status]||'Learning')}</span><h3>${esc(s.title)}</h3>
   ${s.artist?`<div class="small" style="color:#d4d4d8">Originally by ${esc(s.artist)}</div>`:''}
   <div class="small mut">${[s.arranger?'Arr. '+esc(s.arranger):'',s.soloist?'Solo: '+esc(s.soloist):''].filter(Boolean).join(' · ')}</div>${s.notes?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(s.notes)}</p>`:''}
-  ${rl.length||links.length?`<div class="tracks">${rl.map(r=>`<button class="trk ${now.path===r.path?'on':''}" data-act="play" data-id="${esc(s.id)}" data-p="${esc(r.path)}" aria-label="Play ${esc(partName(r.part))} recording"><span class="pi">▶</span>${esc(partShort(r.part))}</button>`).join('')}${links.map(([k])=>`<a class="trk" href="${esc(tr[k])}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join('')}</div>`:''}
-  ${trackOf(tr._sheet)?`<div class="links"><button class="ghost small" data-act="viewSheet" data-id="${esc(s.id)}">View sheet music</button></div>`:okUrl(s.sheet)?`<div class="links"><a href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music</a></div>`:''}
+  ${(()=>{const full=rl.find(r=>r.part==='Full'),others=rl.filter(r=>r!==full),hasSheet=trackOf(tr._sheet);
+    const btns=[full?`<button class="trk ${now.path===full.path?'on':''}" data-act="play" data-id="${esc(s.id)}" data-p="${esc(full.path)}" aria-label="Play full mix"><span class="pi">▶</span>Full mix</button>`:'',
+      hasSheet?`<button class="ghost small" data-act="viewSheet" data-id="${esc(s.id)}">View sheet music</button>`:others.length?`<button class="ghost small" data-act="viewSheet" data-id="${esc(s.id)}">Part recordings</button>`:'',
+      ...(!hasSheet&&okUrl(s.sheet)?[`<a class="ghost small" href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music ↗</a>`]:[]),
+      ...links.map(([k])=>`<a class="trk" href="${esc(tr[k])}" target="_blank" rel="noopener">${esc(k)} ↗</a>`)].filter(Boolean);
+    return btns.length?`<div class="tracks">${btns.join('')}</div>`:''})()}
   ${admin?`<button class="link" data-act="editSong" data-id="${esc(s.id)}">Edit</button>`:''}</article>`}).join('')}</div>`:empty(S.songs.length?'No songs match.':'No songs in the repertoire yet.');
 }
 async function viewSheet(s){
-  const f=trackOf((s?.tracks||{})._sheet);if(!f)return;
-  const {data,error}=await sb.storage.from('photos').createSignedUrl(f.path,3600);if(error||!data?.signedUrl){toast("The sheet music couldn't be loaded.");return}
-  const u=data.signedUrl,img=/^image\//.test(f.type||'')||/\.(png|jpe?g|webp|gif|heic)$/i.test(f.path);
+  const f=trackOf((s?.tracks||{})._sheet);let u='';
+  if(f){const {data,error}=await sb.storage.from('photos').createSignedUrl(f.path,3600);if(error||!data?.signedUrl){toast("The sheet music couldn't be loaded.");return}u=data.signedUrl}
+  const img=!!f&&(/^image\//.test(f.type||'')||/\.(png|jpe?g|webp|gif|heic)$/i.test(f.path));
   const rl=recs(s);
   const bar=rl.length?`<div class="tracks follow"><span class="small mut">Listen along:</span>${rl.map(r=>`<button type="button" class="trk ${now.path===r.path?'on':''}" data-act="play" data-id="${esc(s.id)}" data-p="${esc(r.path)}" aria-label="Play ${esc(partName(r.part))} recording"><span class="pi">${now.path===r.path&&!au.paused?'❚❚':'▶'}</span>${esc(partShort(r.part))}</button>`).join('')}</div>`:'';
+  if(!f){sheet(`${s.title}: part recordings`,bar.replace('Listen along:','Pick a part:')||empty('No recordings yet.'));return}
   sheet(`${s.title}: sheet music`,bar+(img?`<img class="lb" src="${esc(u)}" alt="Sheet music">`:`<iframe class="pdfv" src="${esc(u)}" title="Sheet music for ${esc(s.title)}"></iframe>`),
     {wide:true,extra:`<a class="ghost" href="${esc(u)}" target="_blank" rel="noopener">Open full screen</a>`});
 }
