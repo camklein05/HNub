@@ -323,17 +323,19 @@ function vTree(){
   const forest=units(rootList).map(build);
   // anything left over (loops) becomes its own family
   for(const n of S.tree)if(!placed.has(n.id))forest.push(build([n]));
-  const SW=184,RH=132,NW=164,NH=74,PAD=18,GAP=0.5;
+  const SW=184,RH=132,NW=164,NH=74,PAD=18,GAP=0.25;
   const pos={},nodes=[],labels=[];let depthMax=0;
   const place=(t,x0,d)=>{depthMax=Math.max(depthMax,d);const cx=x0+t.w/2;
     t.u.forEach((n,k)=>{const x=t.u.length===2?cx+(k?0.5:-0.5):cx;pos[n.id]={x,y:d};nodes.push(n)});
     const wM=sumW(t.M);let x=cx-wM/2;for(const c of t.M){place(c,x,d+1);x+=c.w}
     x=cx-wM/2-sumW(t.L);for(const c of t.L){place(c,x,d+1);x+=c.w}
     x=cx+wM/2;for(const c of t.R){place(c,x,d+1);x+=c.w}};
-  let x=0;for(const t of forest){labels.push({x:x+t.w/2,name:t.u.map(n=>n.name.split(' ')[0]).join(' & ')});place(t,x,0);x+=t.w+GAP}
-  const W=x*SW+PAD*2,H=(depthMax+1)*RH+40;
-  const X=v=>PAD+v*SW,Y=d=>40+d*RH;
+  let x=0;for(const t of forest){place(t,x,0);x+=t.w+GAP}
+  const W=(x-GAP)*SW+PAD*2,H=(depthMax+1)*RH+10;
+  const X=v=>PAD+v*SW,Y=d=>10+d*RH;
   let lines='',defs='',gi=0;
+  const tops=nodes.filter(n=>!B1(n)).map(n=>X(pos[n.id].x)).sort((a,b)=>a-b);
+  for(let k=1;k<tops.length;k++)lines+=`<path d="M${tops[k-1]+NW/2} ${Y(0)+NH/2}H${tops[k]-NW/2}" class="top"/>`;
   for(const n of nodes){const a=B1(n),b=B2(n),p=pos[n.id];if(!a)continue;
     const cx=X(p.x),cy=Y(p.y);
     for(const big of [a,b].filter(Boolean)){const q=pos[big];if(!q)continue;const bx=X(q.x),by=Y(q.y)+NH;
@@ -343,7 +345,6 @@ function vTree(){
   const isRoot=id=>!B1(byId[id]);
   return head_+`<div class="fam"><div class="tcanvas" style="width:${W}px;height:${H}px">
    <svg width="${W}" height="${H}" aria-hidden="true"><defs>${defs}</defs>${lines}</svg>
-   ${labels.map(l=>`<p class="famname" style="left:${X(l.x)}px">The ${esc(l.name)} line</p>`).join('')}
    ${nodes.map(n=>{const p=pos[n.id];return `<button class="tn ${isRoot(n.id)?'root':''}" id="tn-${esc(n.id)}" style="left:${X(p.x)-NW/2}px;top:${Y(p.y)}px;width:${NW}px;height:${NH}px" data-act="editNode" data-id="${esc(n.id)}"><b>${esc(n.name)}</b><span>${esc(n.cls||'')}</span></button>`}).join('')}
   </div></div>`;
 }
