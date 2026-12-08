@@ -1,4 +1,4 @@
-// hNub: Harmonic Notion's hub. Data, login and photos live in Supabase.
+// HNub: Harmonic Notion's hub. Data, login and photos live in Supabase.
 {
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -86,7 +86,7 @@ function render(){
   drawHero(r==='home');
   const v={home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
   let top=status?`<div class="note">${esc(status)}</div>`:'';
-  if(R.profiles&&!mem(me)&&r!=='people')top+=`<div class="note"><span style="flex:1">Welcome to hNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Tell the group which part you sing.</span><button class="btn" data-act="editMe">Set my voice part</button></div>`;
+  if(R.profiles&&!mem(me)&&r!=='people')top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Tell the group which part you sing.</span><button class="btn" data-act="editMe">Set my voice part</button></div>`;
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
   if(r==='music')drawSongs();if(r==='faq')drawFaq();
 }
@@ -94,7 +94,7 @@ window.addEventListener('hashchange',()=>{selCell=null;closeSheet();render();scr
 const addBtn=(act,label,ok=admin)=>ok?`<button class="ghost" data-act="${act}">+ ${esc(label)}</button>`:'';
 const head=(t,btns='')=>`<div class="hd"><h1>${esc(t)}</h1><span class="sp"></span>${btns}</div>`;
 
-function setupView(){return `<div class="auth"><img src="hn-mark.png" alt="" style="width:110px"><h1>Almost there</h1><p class="mut">hNub isn't connected to its database yet. Add the Supabase project URL and key to config.js.</p></div>`}
+function setupView(){return `<div class="auth"><img src="hn-mark.png" alt="" style="width:110px"><h1>Almost there</h1><p class="mut">HNub isn't connected to its database yet. Add the Supabase project URL and key to config.js.</p></div>`}
 function authView(){
   if(recovering)return `<form class="auth" id="authf"><img src="wordmark.png" alt="Harmonic Notion" style="width:200px"><h1>New password</h1>
    <label class="f">New password<input name="pw" type="password" autocomplete="new-password" minlength="8" required></label>

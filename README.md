@@ -1,4 +1,4 @@
-# hNub
+# HNub
 
 The hub app for Harmonic Notion: schedule, attendance, music, photos, family tree, forms, elections, FAQ and find-a-time.
 
