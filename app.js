@@ -287,7 +287,9 @@ async function viewSheet(s){
   const f=trackOf((s?.tracks||{})._sheet);if(!f)return;
   const {data,error}=await sb.storage.from('photos').createSignedUrl(f.path,3600);if(error||!data?.signedUrl){toast("The sheet music couldn't be loaded.");return}
   const u=data.signedUrl,img=/^image\//.test(f.type||'')||/\.(png|jpe?g|webp|gif|heic)$/i.test(f.path);
-  sheet(`${s.title}: sheet music`,img?`<img class="lb" src="${esc(u)}" alt="Sheet music">`:`<iframe class="pdfv" src="${esc(u)}" title="Sheet music for ${esc(s.title)}"></iframe>`,
+  const rl=recs(s);
+  const bar=rl.length?`<div class="tracks follow"><span class="small mut">Listen along:</span>${rl.map(r=>`<button type="button" class="trk ${now.path===r.path?'on':''}" data-act="play" data-id="${esc(s.id)}" data-p="${esc(r.path)}" aria-label="Play ${esc(partName(r.part))} recording"><span class="pi">${now.path===r.path&&!au.paused?'❚❚':'▶'}</span>${esc(partShort(r.part))}</button>`).join('')}</div>`:'';
+  sheet(`${s.title}: sheet music`,bar+(img?`<img class="lb" src="${esc(u)}" alt="Sheet music">`:`<iframe class="pdfv" src="${esc(u)}" title="Sheet music for ${esc(s.title)}"></iframe>`),
     {wide:true,extra:`<a class="ghost" href="${esc(u)}" target="_blank" rel="noopener">Open full screen</a>`});
 }
 /* ---------- track player ---------- */
