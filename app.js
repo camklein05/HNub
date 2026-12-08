@@ -528,11 +528,16 @@ function vPoll(){
 }
 
 /* ---------- sheets ---------- */
-function closeSheet(){$('#sh').hidden=true;$('#sh').innerHTML=''}
+let shDirty=false,shArmed=0;
+function closeSheet(){$('#sh').hidden=true;$('#sh').innerHTML='';shDirty=false;shArmed=0}
+function askClose(){ // closing a sheet with unsaved typing needs a second tap
+  if(!shDirty)return closeSheet();
+  if(Date.now()-shArmed<4000)return closeSheet();
+  shArmed=Date.now();const e=$('#sherr');if(e){e.style.color='var(--warn)';e.textContent='You have unsaved changes. Tap × again to discard them.';setTimeout(()=>{if(e.isConnected&&Date.now()-shArmed>=3900){e.textContent='';e.style.color=''}},4000)}}
 function sheet(title,body,{submit='Save',onSubmit,onDelete,extra,wide}={}){
   $('#sh').innerHTML=`<form class="sheet ${wide?'wide':''}" id="shf" novalidate><header><h3>${esc(title)}</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></header><div class="sb">${body}</div>
   <footer>${onDelete?'<button type="button" class="ghost danger" id="shdel">Delete</button>':''}${extra||''}<span class="sp"></span><span class="err" id="sherr" role="alert"></span>${onSubmit?`<button class="btn" id="shok">${esc(submit)}</button>`:''}</footer></form>`;
-  $('#sh').hidden=false;const f=$('#shf');
+  $('#sh').hidden=false;const f=$('#shf');shDirty=false;shArmed=0;if(onSubmit){f.addEventListener('input',()=>{shDirty=true});f.addEventListener('change',()=>{shDirty=true});f.addEventListener('click',e=>{if(e.target.closest('[data-qa],#addq,#addrec,[data-rmrow]'))shDirty=true})}
   f.onsubmit=async e=>{e.preventDefault();if(!onSubmit)return;const b=$('#shok');for(const el of f.querySelectorAll('[required]'))if(!String(el.value).trim()){$('#sherr').textContent='Please fill in the required fields.';el.focus();return}
     b.disabled=true;const t=b.textContent;b.textContent='Saving…';try{await onSubmit(new FormData(f),f);closeSheet()}catch(err){$('#sherr').textContent=errMsg(err);b.disabled=false;b.textContent=t}};
   if(onDelete){const d=$('#shdel');let armed=false;d.onclick=async()=>{if(!armed){armed=true;d.textContent='Tap again to confirm';return}try{await onDelete();closeSheet()}catch(err){$('#sherr').textContent=errMsg(err)}}}
@@ -820,9 +825,9 @@ function faqSheet(f={},fromAsk){
 document.addEventListener('click',async e=>{
   const au=e.target.closest('[data-auth]');if(au){authMode=au.dataset.auth;return render()}
   const b=e.target.closest('[data-act]');
-  if(!b){if(e.target===$('#sh'))closeSheet();return}
+  if(!b){if(e.target===$('#sh'))askClose();return}
   const a=b.dataset.act,id=b.dataset.id,find=k=>S[k].find(x=>x.id===id);
-  if(a==='close')return closeSheet();
+  if(a==='close')return askClose();
   if(a==='signout'){closeSheet();await sb.auth.signOut();return}
   if(!me)return;
   if(a==='rsvp'){const v=b.dataset.v,cur=myRsvp(id);b.parentElement.querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('on',x===b&&cur!==v));
@@ -851,7 +856,7 @@ document.addEventListener('click',async e=>{
     addPoll:()=>pollSheet(),editPoll:()=>pollSheet(find('polls')),editMe:()=>meSheet(),settings:()=>setSheet(),
     addNode:()=>nodeSheet(),jumpNode:()=>{const el=document.getElementById('tn-'+id);if(el){el.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')}},editNode:()=>nodeSheet(find('tree')),ask:()=>askSheet(),addFaq:()=>faqSheet(),editFaq:()=>faqSheet(find('faq')),answer:()=>faqSheet(find('ask'),true)})[a]?.();
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sh').hidden)closeSheet();if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('dz')){e.preventDefault();$('#pf').click()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sh').hidden)askClose();if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('dz')){e.preventDefault();$('#pf').click()}});
 document.addEventListener('input',e=>{if(e.target.id==='songq'){songQ=e.target.value;drawSongs()}if(e.target.id==='faqq'){faqQ=e.target.value;drawFaq()}});
 
 let paint=null;
