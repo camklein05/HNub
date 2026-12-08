@@ -614,7 +614,8 @@ function annSheet(a={}){
 const QTYPES=[['short','Short answer'],['long','Paragraph'],['choice','Multiple choice'],['checks','Checkboxes'],['yesno','Yes / No'],['scale','Agree / disagree scale'],['date','Date']];
 const SCALE=['Strongly Disagree','Disagree','Neutral','Agree','Strongly Agree'];
 const hasOpts=t=>t==='choice'||t==='checks';
-const normQ=q=>({id:q.id||'q'+uuid().slice(0,8),label:q.label||'',type:q.type||(q.opts?'choice':'long'),opts:q.opts||[],required:!!q.required});
+const normQ=q=>({id:q.id||'q'+uuid().slice(0,8),label:q.label||'',type:q.type||(q.opts?'choice':'long'),opts:q.opts||[],required:!!q.required,comment:!!q.comment});
+const cellText=(a,q)=>{const v=ansText((a||{})[q.id]),c=String((a||{})[q.id+'__c']||'').trim();return c?(v?v+' — “'+c+'”':'“'+c+'”'):v};
 const shuffleStable=(a,seed)=>{let h=0;for(const ch of String(seed))h=(h*31+ch.charCodeAt(0))|0;return [...a].map(x=>{let k=h;for(const ch of String(x.id))k=(k*33+ch.charCodeAt(0))|0;return [k,x]}).sort((p,q)=>p[0]-q[0]).map(p=>p[1])};
 const ansText=v=>Array.isArray(v)?v.join(', '):String(v??'');
 function formSheet(f={}){
@@ -623,7 +624,7 @@ function formSheet(f={}){
     <div class="qtop"><span class="qn">${k+1}</span><input class="qlabel" data-f="label" value="${esc(q.label)}" placeholder="Question" aria-label="Question ${k+1}">
       <select data-f="type" aria-label="Answer type">${QTYPES.map(([v,l])=>`<option value="${v}" ${q.type===v?'selected':''}>${l}</option>`).join('')}</select></div>
     ${q.type==='scale'?`<div class="qopts small mut">${SCALE.join(' · ')}</div>`:''}${hasOpts(q.type)?`<div class="qopts">${q.opts.map((o,n)=>`<div class="qopt"><span class="qmark ${q.type==='checks'?'sq':''}"></span><input data-o="${n}" value="${esc(o)}" placeholder="Option ${n+1}" aria-label="Option ${n+1}"><button type="button" class="x sm" data-qa="delopt" data-o="${n}" aria-label="Remove option">×</button></div>`).join('')}<button type="button" class="link small" data-qa="addopt">+ Add option</button></div>`:''}
-    <div class="qbot"><label class="sw"><input type="checkbox" data-f="required" ${q.required?'checked':''}><span></span>Required</label><span class="sp"></span>
+    <div class="qbot"><label class="sw"><input type="checkbox" data-f="required" ${q.required?'checked':''}><span></span>Required</label><label class="sw"><input type="checkbox" data-f="comment" ${q.comment?'checked':''}><span></span>Comment box</label><span class="sp"></span>
       <button type="button" class="ghost small" data-qa="up" ${k?'':'disabled'} aria-label="Move up">↑</button><button type="button" class="ghost small" data-qa="down" ${k<qs.length-1?'':'disabled'} aria-label="Move down">↓</button><button type="button" class="ghost small danger" data-qa="del">Delete</button></div></div>`;
   const draw=()=>{$('#qb').innerHTML=qs.length?qs.map(qCard).join(''):`<div class="empty small">No questions: members will just tick “I've done this.” Add questions to collect answers.</div>`};
   sheet(f.id?'Edit form':'New form',fld('Title','title',f.title,'text','required placeholder="Spring tour forms"')+area('Instructions (optional)','desc',f.desc,'style="min-height:60px"')+`<div class="two">${fld('Due date (optional)','due',f.due,'date')}<div></div></div>`+
@@ -633,7 +634,7 @@ function formSheet(f={}){
     qs=qs.map(q=>({...q,label:q.label.trim(),opts:hasOpts(q.type)?q.opts.map(o=>o.trim()).filter(Boolean):[]}));
     const bad=qs.findIndex(q=>!q.label);if(bad>=0)throw{message:`Question ${bad+1} needs some text.`};
     const few=qs.findIndex(q=>hasOpts(q.type)&&q.opts.length<2);if(few>=0)throw{message:`Question ${few+1} needs at least two options.`};
-    return W('forms',sb.from('forms').upsert({id:f.id||uuid(),title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:qs.map(q=>({id:q.id,label:q.label,type:q.type,...(hasOpts(q.type)?{opts:q.opts}:{}),required:q.required})),closed:!!fd.get('closed'),anon:f.id&&S.responses.some(d=>(d.f||{})[f.id])?!!f.anon:!!fd.get('anon')}).then(r=>{if(r.error&&/anon/.test(r.error.message))r.error={message:'Anonymous forms need a quick database update first: run anon-forms.sql in Supabase.'};return r}))},
+    return W('forms',sb.from('forms').upsert({id:f.id||uuid(),title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:qs.map(q=>({id:q.id,label:q.label,type:q.type,...(hasOpts(q.type)?{opts:q.opts}:{}),required:q.required,...(q.comment?{comment:true}:{})})),closed:!!fd.get('closed'),anon:f.id&&S.responses.some(d=>(d.f||{})[f.id])?!!f.anon:!!fd.get('anon')}).then(r=>{if(r.error&&/anon/.test(r.error.message))r.error={message:'Anonymous forms need a quick database update first: run anon-forms.sql in Supabase.'};return r}))},
    onDelete:f.id?()=>W('forms',sb.from('forms').delete().eq('id',f.id)):null});
   draw();
   $('#addq').onclick=()=>{qs.push(normQ({type:'short'}));draw();$('#qb .qcard:last-child .qlabel').focus()};
@@ -642,7 +643,8 @@ function formSheet(f={}){
     if(e.target.dataset.f==='label')q.label=e.target.value;else if(e.target.dataset.o!=null)q.opts[+e.target.dataset.o]=e.target.value});
   qb.addEventListener('change',e=>{const c=e.target.closest('.qcard');if(!c)return;const q=qs[+c.dataset.k];
     if(e.target.dataset.f==='type'){q.type=e.target.value;if(hasOpts(q.type)&&q.opts.length<2)q.opts=[...q.opts,'',''].slice(0,Math.max(2,q.opts.length));draw()}
-    if(e.target.dataset.f==='required')q.required=e.target.checked});
+    if(e.target.dataset.f==='required')q.required=e.target.checked;
+    if(e.target.dataset.f==='comment')q.comment=e.target.checked});
   qb.addEventListener('click',e=>{const b=e.target.closest('[data-qa]');if(!b)return;const c=b.closest('.qcard'),k=+c.dataset.k,q=qs[k],a=b.dataset.qa;
     if(a==='del')qs.splice(k,1);if(a==='up'&&k)[qs[k-1],qs[k]]=[qs[k],qs[k-1]];if(a==='down'&&k<qs.length-1)[qs[k+1],qs[k]]=[qs[k],qs[k+1]];
     if(a==='addopt'){q.opts.push('');draw();c.parentElement&&$(`#qb .qcard[data-k="${k}"] .qopt:last-of-type input`)?.focus();return}
@@ -659,10 +661,10 @@ function fillSheet(f){
     const opts=q.type==='yesno'?['Yes','No']:q.opts,multi=q.type==='checks',sel=new Set(Array.isArray(v)?v:[v]);
     return `<fieldset class="fq" ${q.required?'data-req':''} data-q="${q.id}"><legend>${lab(q)}</legend>${opts.map(o=>`<label class="fo"><input type="${multi?'checkbox':'radio'}" name="${q.id}" value="${esc(o)}" ${sel.has(o)?'checked':''}>${esc(o)}</label>`).join('')}</fieldset>`};
   if(f.anon&&r.at){sheet(f.title,`<div class="anonban"><b>ANONYMOUS FORM</b><span>You've already submitted this form. Anonymous answers can't be edited, because nothing links them to you.</span></div>`);return}
-  sheet(f.title,(f.anon?`<div class="anonban"><b>THIS FORM IS ANONYMOUS</b><span>Your name is not saved with your answers. Nobody, not even the President, can see what you wrote. Once you submit, you can't edit it.</span></div>`:'')+(f.desc?`<p style="white-space:pre-wrap;margin-top:0">${esc(f.desc)}</p>`:'')+(qs.some(q=>q.required)?'<p class="small mut" style="margin:0 0 4px"><span class="req">*</span> Required</p>':'')+(qs.length?qs.map(field).join(''):chk("I've done this",'done',r.at)),
+  sheet(f.title,(f.anon?`<div class="anonban"><b>THIS FORM IS ANONYMOUS</b><span>Your name is not saved with your answers. Nobody, not even the President, can see what you wrote. Once you submit, you can't edit it.</span></div>`:'')+(f.desc?`<p style="white-space:pre-wrap;margin-top:0">${esc(f.desc)}</p>`:'')+(qs.some(q=>q.required)?'<p class="small mut" style="margin:0 0 4px"><span class="req">*</span> Required</p>':'')+(qs.length?qs.map(q=>`<div class="qwrap">${field(q)}${q.comment?`<label class="cmt"><span>Comment (optional)</span><textarea name="${q.id}__c" rows="2" placeholder="Add a comment…">${esc(a[q.id+'__c']||'')}</textarea></label>`:''}</div>`).join(''):chk("I've done this",'done',r.at)),
   {submit:f.anon?'Submit anonymously':qs.length?'Submit':'Save',onSubmit:async(fd,form)=>{
     if(!qs.length&&!fd.get('done'))return W('responses',sb.from('responses').delete().match({form_id:f.id,user_id:me}));
-    const ans={};for(const q of qs)ans[q.id]=q.type==='checks'?fd.getAll(q.id).map(String):gv(fd,q.id);
+    const ans={};for(const q of qs){ans[q.id]=q.type==='checks'?fd.getAll(q.id).map(String):gv(fd,q.id);if(q.comment&&gv(fd,q.id+'__c'))ans[q.id+'__c']=gv(fd,q.id+'__c')}
     form.querySelectorAll('.missing').forEach(el=>el.classList.remove('missing'));
     const miss=qs.filter(q=>q.required&&!(Array.isArray(ans[q.id])?ans[q.id].length:String(ans[q.id]).trim()));
     if(miss.length){miss.forEach(q=>(form.querySelector(`[data-q="${q.id}"]`)||form.querySelector(`[name="${q.id}"]`)?.closest('label'))?.classList.add('missing'));
@@ -673,14 +675,14 @@ function fillSheet(f){
 }
 function respSheet(f){
   if(f.anon){const qs=(f.fields||[]).map(normQ),rows=shuffleStable(S.anon.filter(a=>a.form_id===f.id),f.id),done=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>d.id),missing=S.members.filter(m=>!done.includes(m.id));
-    const csv=[qs.map(q=>q.label),...rows.map(r=>qs.map(q=>ansText((r.answers||{})[q.id])))].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
-    sheet(`Responses: ${f.title}`,`<div class="anonban sm"><b>ANONYMOUS</b><span>Answers are shown without names, in a shuffled order.</span></div><div style="overflow-x:auto"><table><thead><tr><th>#</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}</tr></thead><tbody>${rows.map((r,i)=>`<tr><td class="mut">${i+1}</td>${qs.map(q=>`<td>${esc(ansText((r.answers||{})[q.id]))}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
+    const csv=[qs.map(q=>q.label),...rows.map(r=>qs.map(q=>cellText(r.answers,q)))].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+    sheet(`Responses: ${f.title}`,`<div class="anonban sm"><b>ANONYMOUS</b><span>Answers are shown without names, in a shuffled order.</span></div><div style="overflow-x:auto"><table><thead><tr><th>#</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}</tr></thead><tbody>${rows.map((r,i)=>`<tr><td class="mut">${i+1}</td>${qs.map(q=>`<td>${esc(cellText(r.answers,q))}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
      <h3 style="margin:18px 0 6px">Submitted (${done.length})</h3><p style="margin:0" class="mut">${esc(done.map(nm).sort().join(', ')||'Nobody yet')}</p>
      <h3 style="margin:14px 0 6px">Still waiting on (${missing.length})</h3><p style="margin:0">${esc(missing.map(m=>nm(m.id)).join(', ')||'Nobody: everyone on the roster is done!')}</p>`,{wide:true,extra:`<button type="button" class="ghost" id="cpcsv">Copy as CSV</button>`});
     $('#cpcsv').onclick=async e=>{try{await navigator.clipboard.writeText(csv);e.target.textContent='Copied ✓'}catch(_){e.target.textContent='Copy failed'}};return}
   const qs=f.fields||[],rows=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>({uid:d.id,...d.f[f.id]})),missing=S.members.filter(m=>!rows.find(r=>r.uid===m.id));
-  const csv=[['Name',...qs.map(q=>q.label),'Submitted'],...rows.map(r=>[nm(r.uid),...qs.map(q=>ansText((r.a||{})[q.id])),r.at||''])].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
-  sheet(`Responses: ${f.title}`,`<div style="overflow-x:auto"><table><thead><tr><th>Name</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}${qs.length?'':'<th>Done</th>'}</tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(nm(r.uid))}</td>${qs.map(q=>`<td>${esc(ansText((r.a||{})[q.id]))}</td>`).join('')}${qs.length?'':'<td class="done">✓</td>'}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
+  const csv=[['Name',...qs.map(q=>q.label),'Submitted'],...rows.map(r=>[nm(r.uid),...qs.map(q=>cellText(r.a,normQ(q))),r.at||''])].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  sheet(`Responses: ${f.title}`,`<div style="overflow-x:auto"><table><thead><tr><th>Name</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}${qs.length?'':'<th>Done</th>'}</tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(nm(r.uid))}</td>${qs.map(q=>`<td>${esc(cellText(r.a,normQ(q)))}</td>`).join('')}${qs.length?'':'<td class="done">✓</td>'}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
    <h3 style="margin:18px 0 6px">Still waiting on (${missing.length})</h3><p style="margin:0">${esc(missing.map(m=>nm(m.id)).join(', ')||'Nobody: everyone on the roster is done!')}</p>`,{wide:true,extra:`<button type="button" class="ghost" id="cpcsv">Copy as CSV</button>`});
   $('#cpcsv').onclick=async e=>{try{await navigator.clipboard.writeText(csv);e.target.textContent='Copied ✓'}catch(_){e.target.textContent='Copy failed'}};
 }
