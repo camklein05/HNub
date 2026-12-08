@@ -1074,7 +1074,8 @@ function membersSheet(){
   const ord={active:0,abroad:1,inactive:2,alumni:3};al.sort((a,b)=>(ord[a.status||'active']-ord[b.status||'active'])||a.name.localeCompare(b.name));
   sheet('Members',`<p class="help" style="margin-top:0">Only these ${al.length} Vanderbilt emails can sign in to HNub. Add new members after auditions, and remove people who have left or graduated. Removing someone signs them out of HNub and stops their notifications.${isPrez?'':' Only the President can change or remove board members.'}</p>
    <details class="sthelp"><summary class="small">What do Abroad, Inactive and Alumni do?</summary><ul class="small mut"><li><b>Abroad</b>: can still open HNub, but get no notifications or to-dos, except forms, polls, elections, announcements and events where you tick “Also include Abroad members.” Left out of attendance and the Fun Wheel.</li><li><b>Inactive</b>: can still open HNub, but never get notifications or to-dos, and aren't counted on anything.</li><li><b>Alumni</b>: see the alumni version of HNub: shows and socials, the repertoire, photos, people, the Family Tree, and announcements you tick “Also show to alumni.” They're only notified when you tick that box. They lose any board title.</li></ul></details>
-   <div class="mlist">${al.map(a=>`<div class="mrow"><div style="flex:1;min-width:0"><b>${esc(a.name)}</b>${a.title?` <span class="small" style="color:var(--cy)">${esc(a.title)}</span>`:''}<div class="small mut" style="overflow-wrap:anywhere">${esc(a.email)}${a.joined?'':' · <span style="color:var(--warn)">hasn\'t signed up yet</span>'}</div></div><div class="mact">${canSt(a)?`<select data-status="${esc(a.email)}" aria-label="Status for ${esc(a.name)}">${Object.entries(MSTATUS).map(([k,l])=>`<option value="${k}" ${(a.status||'active')===k?'selected':''}>${l}</option>`).join('')}</select>`:stTag(a.status)}${canRm(a)?`<button type="button" class="ghost small danger" data-act="rmMember" data-email="${esc(a.email)}">Remove</button>`:''}</div></div>`).join('')}</div>
+   <div class="nfsum small mut" id="nfsum"></div>
+   <div class="mlist">${al.map(a=>`<div class="mrow"><div style="flex:1;min-width:0"><b>${esc(a.name)}</b>${a.title?` <span class="small" style="color:var(--cy)">${esc(a.title)}</span>`:''}<div class="small mut" style="overflow-wrap:anywhere">${esc(a.email)}${a.joined?'':' · <span style="color:var(--warn)">hasn\'t signed up yet</span>'}</div>${a.joined&&a.status!=='alumni'?`<span class="nf" data-nf="${esc(a.email)}"></span>`:''}</div><div class="mact">${canSt(a)?`<select data-status="${esc(a.email)}" aria-label="Status for ${esc(a.name)}">${Object.entries(MSTATUS).map(([k,l])=>`<option value="${k}" ${(a.status||'active')===k?'selected':''}>${l}</option>`).join('')}</select>`:stTag(a.status)}${canRm(a)?`<button type="button" class="ghost small danger" data-act="rmMember" data-email="${esc(a.email)}">Remove</button>`:''}</div></div>`).join('')}</div>
    ${isPrez?'<a class="ghost small" href="#alumni-preview" style="margin-top:12px;display:inline-flex">Preview what alumni see</a>':''}
    <h4 style="margin:20px 0 0">Add a member</h4>`+fld('Full name','name','','text','placeholder="First Last" autocomplete="off"')+fld('Vanderbilt email','email','','email','placeholder="first.last@vanderbilt.edu" autocomplete="off" autocapitalize="off"')+`<p class="help">They'll be a Member. ${isPrez?'Give them a title in Officers &amp; leadership.':'The President can give them a title.'} Then send them the HNub link so they can create a password.</p>`,
   {submit:'Add member',onSubmit:async fd=>{
@@ -1085,12 +1086,25 @@ function membersSheet(){
     try{await W('allowed',sb.from('allowed').insert({email,name:titleCase(name),is_officer:false,title:null}))}
     catch(err){throw /row-level|permission|policy/i.test(err.message||'')?{message:'Adding members needs a quick database update first: run members-rooms-reminders.sql in Supabase.'}:err}
     toast(`${titleCase(name)} can now sign up for HNub.`);setTimeout(membersSheet,60)}});
+  fillNotif(al);
   $('#shf').addEventListener('change',async e=>{const el=e.target.closest('[data-status]');if(!el)return;e.stopPropagation();
     const email=el.dataset.status,st=el.value,who=al.find(a=>a.email===email);el.disabled=true;
     try{const {error}=await sb.rpc('set_member_status',{target:email,new_status:st});
       if(error)throw /set_member_status|function/i.test(error.message)&&!/President|Vice/.test(error.message)?{message:'Member status needs a quick database update first: run members-status.sql in Supabase.'}:error;
       await Promise.all([load('allowed'),load('profiles')]);toast(`${who?.name||'Member'} is now ${MSTATUS[st]}.`);shDirty=false;membersSheet()}
     catch(err){toast(errMsg(err));el.value=who?.status||'active';el.disabled=false}},true);
+}
+async function fillNotif(al){
+  const box=$('#nfsum');if(!box)return;box.textContent='Checking who has notifications on…';
+  const {data,error}=await sb.rpc('notif_status');
+  if(!$('#nfsum'))return;
+  if(error){box.textContent=/notif_status|function/i.test(error.message)?'To see who has notifications on, run notif-status.sql in Supabase.':'Couldn\'t check notifications right now.';return}
+  const on=new Map((data||[]).map(r=>[r.user_id,r]));const pr=R.profiles||[];
+  let n=0,tot=0;
+  for(const a of al){const el=document.querySelector(`[data-nf="${CSS.escape(a.email)}"]`);if(!el)continue;tot++;
+    const p=pr.find(x=>x.email===a.email),r=p&&on.get(p.id);if(r)n++;
+    el.className='nf '+(r?'on':'off');el.textContent=r?`🔔 Notifications on${r.devices>1?` · ${r.devices} devices`:''}`:'🔕 Notifications off'}
+  box.innerHTML=`<b style="color:var(--ink)">${n} of ${tot}</b> signed-up members have notifications on.${n<tot?' Remind the rest to turn them on in their Profile.':''}`;
 }
 async function rmMember(b){
   const email=b.dataset.email;
