@@ -44,7 +44,7 @@ function counts(eid){const c={yes:0,maybe:0,no:0};for(const r of S.rsvps){const 
 /* ---------- data ---------- */
 const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree'];
 async function run(p){const {error}=await p;if(error)throw error}
-async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='photos')signPhotos();sched()}
+async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
 async function W(t,p){await run(p);await load(t)}
 const groupBy=(rows,key,val)=>{const m={};for(const r of rows||[]){(m[r.user_id]||(m[r.user_id]={id:r.user_id,[key]:{}}))[key][val(r).k]=val(r).v}return Object.values(m)};
 function derive(){
@@ -54,7 +54,7 @@ function derive(){
   const mine=alBy[myEmail];admin=!!mine?.title||!!mine?.is_officer;isPrez=mine?.title==='President';lead=['President','Vice President'].includes(mine?.title);
   const idOf=title=>pr.find(p=>alBy[p.email]?.title===title)?.id||'';
   S.settings={president:idOf('President'),vp:idOf('Vice President'),titles:Object.fromEntries(pr.filter(p=>alBy[p.email]?.title).map(p=>[p.id,alBy[p.email].title]))};
-  S.members=pr.map(p=>({id:p.id,role:p.role,phone:p.phone,email:p.email}));
+  S.members=pr.map(p=>({...p}));
   S.events=(R.events||[]).map(e=>({id:e.id,title:e.title,type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes}));
   S.rsvps=groupBy(R.rsvps,'e',r=>({k:r.event_id,v:r.status}));
   S.att=groupBy(R.attendance,'e',r=>({k:r.event_id,v:r.status}));
@@ -72,7 +72,8 @@ function derive(){
 
 /* ---------- render ---------- */
 let rq=0;function sched(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!painting)render()})}
-function route(){const h=location.hash.slice(1)||'home';if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
+let curProfile=null;
+function route(){const h=location.hash.slice(1)||'home';if(h==='profile'){curProfile=me;return'profile'}if(h.startsWith('profile-')){curProfile=h.slice(8);return'profile'}if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
 function render(){
   const out=!me||recovering;
   document.body.classList.toggle('signedout',out);
@@ -80,12 +81,13 @@ function render(){
   if(out){drawHero(false);$('#view').innerHTML=authView();return}
   if(R.allowed&&!R.allowed.length){drawHero(false);$('#view').innerHTML=`<div class="auth"><img src="hn-mark.png" alt="" style="width:110px"><h1>Members only</h1><p class="mut">${esc(myEmail)} isn't on the Harmonic Notion list. Ask an officer to add you.</p><button class="ghost" data-act="signout">Sign out</button></div>`;return}
   const r=route();
-  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(r==='poll'?'when':r)));
+  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(r==='poll'?'when':r==='profile'&&curProfile!==me?'people':r)));
   $('#setbtn').hidden=!isPrez;
   const on=document.querySelector('#tabs a.on'),tb=$('#tabs');if(on&&tb.scrollWidth>tb.clientWidth&&(on.offsetLeft<tb.scrollLeft||on.offsetLeft+on.offsetWidth>tb.scrollLeft+tb.clientWidth))tb.scrollLeft=on.offsetLeft-16;
   drawHero(r==='home');
-  const v={home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
+  const v={profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
   let top=status?`<div class="note">${esc(status)}</div>`:'';
+  const mp=prof(me);if(r==='home'&&mp.id&&!mp.avatar&&!mp.nickname&&!mp.hometown)top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Add a profile picture and a few fun facts so the group can get to know you.</span><button class="btn" data-act="editMe">Set up my profile</button></div>`;
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
   if(r==='music')drawSongs();if(r==='faq')drawFaq();
 }
@@ -136,7 +138,11 @@ async function signPhotos(force){
   for(let i=0;i<need.length;i+=100){const {data}=await sb.storage.from('photos').createSignedUrls(need.slice(i,i+100),7200);for(const d of data||[])if(d.signedUrl)purl[d.path]=d.signedUrl}
   if(need.length){heroKey=null;sched()}
 }
-setInterval(()=>{if(me&&sb)signPhotos(true)},100*60*1000);
+async function signAvatars(force){
+  const need=(R.profiles||[]).map(p=>p.avatar).filter(p=>p&&(force||!purl[p]));
+  if(!need.length)return;const {data}=await sb.storage.from('photos').createSignedUrls(need,7200);for(const d of data||[])if(d.signedUrl)purl[d.path]=d.signedUrl;sched();
+}
+setInterval(()=>{if(me&&sb){signPhotos(true);signAvatars(true)}},100*60*1000);
 let slides=[],si=0,heroKey=null,slTimer=0,paused=false,front='A';
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function drawHero(on){
@@ -249,7 +255,7 @@ function vAtt(){
   const rows=admin?[...S.members].sort(byName):(mem(me)?[mem(me)]:[]),my=attStats(me);
   let out=head('Attendance');
   if(!admin)out+=`<div class="card row" style="margin-bottom:22px"><div><div class="small mut">Your attendance</div><div class="big">${my.rate==null?'—':my.rate+'%'}</div></div><span class="sp"></span><div class="small mut">${my.p} present · ${my.l} late · ${my.x} excused · ${my.a} absent</div></div>`;
-  out+=`<section><h2 style="margin-bottom:10px">${admin?'Everyone':'Your record'}</h2>${rows.length?`<div class="card" style="padding:4px 8px;overflow-x:auto"><table><thead><tr><th>Name</th><th class="n">Present</th><th class="n">Late</th><th class="n">Excused</th><th class="n">Absent</th><th class="n">Rate</th><th></th></tr></thead><tbody>${rows.map(m=>{const c=attStats(m.id);return `<tr><td>${esc(nm(m.id))}</td><td class="n">${c.p}</td><td class="n">${c.l}</td><td class="n">${c.x}</td><td class="n">${c.a}</td><td class="n">${c.rate==null?'—':c.rate+'%'}</td><td style="width:90px"><div class="bar"><i style="width:${c.rate||0}%"></i></div></td></tr>`}).join('')}</tbody></table></div><p class="small mut">Rate counts present and late; excused absences don't count against anyone.</p>`:empty('Nobody has signed up yet.')}</section>`;
+  out+=`<section><h2 style="margin-bottom:10px">${admin?'Everyone':'Your record'}</h2>${rows.length?`<div class="card" style="padding:4px 8px;overflow-x:auto"><table><thead><tr><th>Name</th><th class="n">Present</th><th class="n">Late</th><th class="n">Excused</th><th class="n">Absent</th><th class="n">Rate</th><th></th></tr></thead><tbody>${rows.map(m=>{const c=attStats(m.id);return `<tr><td><b style="font-weight:500">${esc(nm(m.id))}</b>${nick(m.id)?'<br>'+nick(m.id):''}</td><td class="n">${c.p}</td><td class="n">${c.l}</td><td class="n">${c.x}</td><td class="n">${c.a}</td><td class="n">${c.rate==null?'—':c.rate+'%'}</td><td style="width:90px"><div class="bar"><i style="width:${c.rate||0}%"></i></div></td></tr>`}).join('')}</tbody></table></div><p class="small mut">Rate counts present and late; excused absences don't count against anyone.</p>`:empty('Nobody has signed up yet.')}</section>`;
   out+=`<section><h2 style="margin-bottom:10px">Past events</h2>${past.length?past.map(e=>{const t={p:0,l:0,x:0,a:0};for(const d of S.att){const v=(d.e||{})[e.id];if(t[v]!=null)t[v]++}const mine=(myDoc('att').e||{})[e.id];
     return `<div class="card row"><div><span class="tag t-${esc(e.type)}">${esc(TYPES[e.type]||'Event')}</span><b style="display:block">${esc(e.title)}</b><div class="small mut">${esc(fmtDay(e.date))}${admin?` · ${t.p} present · ${t.l} late · ${t.x} excused · ${t.a} absent`:mine?' · You: '+esc(Object.fromEntries(ATT)[mine]):''}</div></div><span class="sp"></span>${admin?`<button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">Take attendance</button>`:''}</div>`}).join(''):empty('Attendance shows up here once events have happened.')}</section>`;
   return out;
@@ -266,10 +272,29 @@ function drawSongs(){
   <div class="links">${okUrl(s.sheet)?`<a href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music</a>`:''}${PARTS.filter(([k])=>okUrl(tr[k])).map(([k])=>`<a href="${esc(tr[k])}" target="_blank" rel="noopener">${esc(k)} track</a>`).join('')}</div>
   ${admin?`<button class="link" data-act="editSong" data-id="${esc(s.id)}">Edit</button>`:''}</article>`}).join('')}</div>`:empty(S.songs.length?'No songs match.':'No songs in the repertoire yet.');
 }
+const prof=id=>(R.profiles||[]).find(p=>p.id===id)||{};
+const titleOf=uid=>(S.settings.titles||{})[uid]||'';
+const nick=id=>{const n=prof(id).nickname;return n?`<span class="nick">${esc(n)}</span>`:''};
+function avatar(id,cls=''){const p=prof(id),u=p.avatar&&purl[p.avatar];const ini=(nm(id)||'?').split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
+  return u?`<img class="av ${cls}" src="${esc(u)}" alt="">`:`<span class="av ini ${cls}" aria-hidden="true">${esc(ini)}</span>`}
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const fmtBday=b=>{const m=/^(\d{2})-(\d{2})$/.exec(b||'');return m?`${MONTHS[+m[1]-1]} ${+m[2]}`:''};
+const instaOk=h=>/^[A-Za-z0-9._]{1,30}$/.test(h||'');
 function vPeople(){
-  const lead=uid=>(S.settings.titles||{})[uid]||'';
-  return head('People',`${isPrez?'<button class="ghost" data-act="settings">Officers &amp; leadership</button>':''}<button class="ghost" data-act="editMe">Edit my profile</button><button class="ghost" data-act="signout">Sign out</button>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up</p>
-  ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(m=>`<div class="person"><b>${esc(nm(m.id))}</b>${lead(m.id)||m.role?`<div class="small" style="color:var(--cy)">${esc([...new Set([lead(m.id),m.role].filter(Boolean).map(x=>x.trim()))].join(' · '))}</div>`:''}<div class="small mut">${esc(m.email||'')}</div>${m.phone?`<div class="small mut">${esc(m.phone)}</div>`:''}</div>`).join('')}</div>`:empty('Nobody has signed up yet.')}`;
+  return head('People',`${isPrez?'<button class="ghost" data-act="settings">Officers &amp; leadership</button>':''}<a class="ghost" href="#profile">My profile</a>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up · tap anyone to see their profile</p>
+  ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(m=>{const t=[...new Set([titleOf(m.id),m.role].filter(Boolean).map(x=>x.trim()))].join(' · ');
+   return `<a class="person pc" href="#profile-${esc(m.id)}">${avatar(m.id)}<div><b>${esc(nm(m.id))}</b>${nick(m.id)}${t?`<div class="small" style="color:var(--cy)">${esc(t)}</div>`:''}${m.grade?`<div class="small mut">${esc(m.grade)}</div>`:''}</div></a>`}).join('')}</div>`:empty('Nobody has signed up yet.')}`;
+}
+function vProfile(){
+  const id=curProfile,p=prof(id);
+  if(!p.id)return `<a href="#people" class="link">← People</a>`+empty(R.profiles?'That profile wasn\'t found.':'Loading…');
+  const mine=id===me,t=[...new Set([titleOf(id),p.role].filter(Boolean).map(x=>x.trim()))].join(' · ');
+  const ig=instaOk(p.insta)?p.insta:'';
+  const facts=[['Hometown',p.hometown],['Grade',p.grade],['In HN since',p.hn_since],['Birthday',fmtBday(p.birthday)],['Favorite song',p.fav_song],['Favorite Broadway musical',p.fav_musical],['T-shirt size',p.shirt],['Instagram',ig?`<a href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">@${esc(ig)}</a>`:'',1],['Email',p.email],['Phone',p.phone]].filter(f=>f[1]);
+  return `${mine?'':'<a href="#people" class="link">← People</a>'}<section class="phead">${avatar(id,'xl')}<div><h1>${esc(nm(id))}</h1>${nick(id)}${t?`<div style="color:var(--cy);font-weight:600;margin-top:8px">${esc(t)}</div>`:''}</div><span class="sp"></span>${mine?'<button class="btn" data-act="editMe">Edit profile</button>':''}</section>
+  ${p.fun_fact?`<div class="card funfact"><div class="small mut">Fun fact</div><p>${esc(p.fun_fact)}</p></div>`:''}
+  ${facts.length?`<dl class="facts">${facts.map(([k,v,html])=>`<div><dt>${esc(k)}</dt><dd>${html?v:esc(v)}</dd></div>`).join('')}</dl>`:empty(mine?'Your profile is empty. Tap “Edit profile” to fill it in.':'They haven\'t filled in their profile yet.')}
+  ${mine?'<div style="margin-top:24px"><button class="ghost" data-act="signout">Sign out</button></div>':''}`;
 }
 function vTree(){
   const ids=new Set(S.tree.map(n=>n.id)),kids={};
@@ -296,7 +321,7 @@ function vElect(){
   (S.elections.length?S.elections.map(e=>{const cs=run_(e.id),mine=cs.find(c=>c.uid===me);return `<section class="card"><div class="row"><div><span class="tag ${e.open?'t-gig':''}">${e.open?'Open':'Closed'}</span><h2>${esc(e.position)}</h2></div><span class="sp"></span>
   ${e.open?`<button class="${mine?'ghost':'btn'}" data-act="run" data-id="${esc(e.id)}">${mine?'Edit my candidacy':'Run for this'}</button>`:''}${admin?`<button class="link" data-act="editElection" data-id="${esc(e.id)}">Edit</button>`:''}</div>
   ${e.desc?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(e.desc)}</p>`:''}
-  ${cs.length?`<div class="cands">${cs.map(c=>`<div class="cand"><b>${esc(nm(c.uid))}</b>${okUrl(c.link)?`<div><a class="btn" style="margin-top:8px" href="${esc(c.link)}" target="_blank" rel="noopener">▶ Watch speech</a></div>`:''}${c.statement?`<p>${esc(c.statement)}</p>`:''}${!okUrl(c.link)&&!c.statement?'<p class="mut small">No speech posted yet.</p>':''}${admin&&c.uid!==me?`<button class="link danger" data-act="dropCand" data-id="${esc(e.id)}" data-u="${esc(c.uid)}">Remove</button>`:''}</div>`).join('')}</div>`:`<p class="mut small">No candidates yet.</p>`}</section>`}).join(''):empty('No elections running.'));
+  ${cs.length?`<div class="cands">${cs.map(c=>`<div class="cand"><div class="row" style="flex-wrap:nowrap">${avatar(c.uid)}<div><b>${esc(nm(c.uid))}</b>${nick(c.uid)?'<br>'+nick(c.uid):''}</div></div>${okUrl(c.link)?`<div><a class="btn" style="margin-top:8px" href="${esc(c.link)}" target="_blank" rel="noopener">▶ Watch speech</a></div>`:''}${c.statement?`<p>${esc(c.statement)}</p>`:''}${!okUrl(c.link)&&!c.statement?'<p class="mut small">No speech posted yet.</p>':''}${admin&&c.uid!==me?`<button class="link danger" data-act="dropCand" data-id="${esc(e.id)}" data-u="${esc(c.uid)}">Remove</button>`:''}</div>`).join('')}</div>`:`<p class="mut small">No candidates yet.</p>`}</section>`}).join(''):empty('No elections running.'));
 }
 function vFaq(){return head('FAQ',`<button class="btn" data-act="ask">Ask a question</button>`+addBtn('addFaq','Add answer'))+`<input class="search" id="faqq" type="search" placeholder="Search questions" value="${esc(faqQ)}" aria-label="Search FAQ"><div id="faqlist"></div>`}
 function drawFaq(){
@@ -433,10 +458,36 @@ function pollSheet(p={}){
     if(d){const k=d.dataset.d;picked.has(k)?picked.delete(k):picked.add(k);drawCal()}
     if(nv){cm.setMonth(cm.getMonth()+ +nv.dataset.nav);drawCal()}});
 }
+function hnTerms(){const out=[],y=new Date().getFullYear();for(let k=y;k>=2010;k--)out.push('Fall '+k,'Spring '+k);return out.filter(t=>!(t==='Fall '+y&&new Date().getMonth()<7))}
+async function squareAvatar(f){
+  const bm=await createImageBitmap(f);const side=Math.min(bm.width,bm.height),n=Math.min(600,side);
+  const c=document.createElement('canvas');c.width=c.height=n;c.getContext('2d').drawImage(bm,(bm.width-side)/2,(bm.height-side)/2,side,side,0,0,n,n);
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));if(!b)throw{message:"That picture couldn't be read. Try a JPEG or PNG."};return b;
+}
 function meSheet(){
-  const p=(R.profiles||[]).find(x=>x.id===me)||{};
-  sheet('My profile',`<p class="mut" style="margin-top:0">${esc(names[me]||'')} · ${esc(myEmail)}</p>`+fld('Role in the group','role',p.role,'text','placeholder="Music director, treasurer…"')+fld('Phone','phone',p.phone,'tel')+`<p class="help">Your email and phone are visible to the group.</p>`,
-  {onSubmit:fd=>W('profiles',sb.from('profiles').update({role:gv(fd,'role'),phone:gv(fd,'phone')}).eq('id',me)),extra:'<button type="button" class="ghost" data-act="signout">Sign out</button>'});
+  const p=prof(me),[bm,bd]=(p.birthday||'-').split('-');
+  const opt=(l)=>[['',l],];
+  sheet('Edit profile',`<div class="avedit">${avatar(me,'lg')}<label class="ghost" style="cursor:pointer">Choose profile picture<input type="file" name="avatar" accept="image/*" hidden></label></div>`+
+   fld('Nickname','nickname',p.nickname,'text','maxlength="40" placeholder="Shows in a bubble under your name"')+
+   `<div class="two">${fld('Hometown','hometown',p.hometown,'text','placeholder="Nashville, TN"')}${sel('Grade','grade',[['','Choose…'],...['First-year','Sophomore','Junior','Senior','Grad student'].map(g=>[g,g])],p.grade||'')}</div>`+
+   `<div class="two">${sel('In HN since','hn_since',[['','Choose…'],...hnTerms().map(t=>[t,t])],p.hn_since||'')}${sel('T-shirt size','shirt',[['','Choose…'],...['XS','S','M','L','XL','XXL'].map(x=>[x,x])],p.shirt||'')}</div>`+
+   `<div class="two">${sel('Birthday month','bm',[['','Month'],...MONTHS.map((m,i)=>[String(i+1).padStart(2,'0'),m])],bm||'')}${sel('Birthday day','bd',[['','Day'],...Array.from({length:31},(_,i)=>[String(i+1).padStart(2,'0'),String(i+1)])],bd||'')}</div>`+
+   fld('Favorite song','fav_song',p.fav_song)+fld('Favorite Broadway musical','fav_musical',p.fav_musical)+
+   fld('Instagram handle','insta',p.insta?'@'+p.insta:'','text','placeholder="@yourhandle" autocapitalize="off"')+area('Fun fact','fun_fact',p.fun_fact,'style="min-height:70px"')+
+   fld('Role in the group','role',p.role,'text','placeholder="Optional, e.g. social chair"')+fld('Phone','phone',p.phone,'tel')+`<p class="help">Everything here is visible to the group.</p>`,
+  {onSubmit:async fd=>{
+    const ig=gv(fd,'insta').replace(/^https?:\/\/(www\.)?instagram\.com\//i,'').replace(/^@/,'').replace(/\/.*$/,'');
+    if(ig&&!instaOk(ig))throw{message:'That Instagram handle has characters Instagram doesn\'t allow.'};
+    const m=gv(fd,'bm'),d=gv(fd,'bd');if(!!m!==!!d)throw{message:'Pick both a birthday month and day, or neither.'};
+    const row={nickname:gv(fd,'nickname'),hometown:gv(fd,'hometown'),grade:gv(fd,'grade'),hn_since:gv(fd,'hn_since'),shirt:gv(fd,'shirt'),birthday:m?`${m}-${d}`:'',fav_song:gv(fd,'fav_song'),fav_musical:gv(fd,'fav_musical'),insta:ig,fun_fact:gv(fd,'fun_fact'),role:gv(fd,'role'),phone:gv(fd,'phone')};
+    const f=fd.get('avatar');
+    if(f&&f.size){$('#shok').textContent='Uploading picture…';const b=await squareAvatar(f);const path=`${me}/avatar-${uuid()}.jpg`;
+      await run(sb.storage.from('photos').upload(path,b,{contentType:'image/jpeg'}));row.avatar=path;if(p.avatar)sb.storage.from('photos').remove([p.avatar])}
+    const {error}=await sb.from('profiles').update(row).eq('id',me);
+    if(error)throw /column/i.test(error.message)?{message:'Profiles need a quick database update first. Ask Cameron to run profile-update.sql.'}:error;
+    await load('profiles');
+  }});
+  $('#shf [name=avatar]').onchange=async e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);const a=$('#shf .avedit .av');a.outerHTML=`<img class="av lg" src="${u}" alt="">`};
 }
 const TITLES=['President','Vice President','Music Director','Treasurer','PR Chair','Choreographer'];
 function setSheet(){
@@ -461,7 +512,7 @@ function whoSheet(ev){
 function attSheet(ev){
   const ms=[...S.members].sort(byName);
   const cur=uid=>(docOf('att',uid).e||{})[ev.id];
-  sheet(`Attendance: ${ev.title}`,`<p class="small mut" style="margin-top:0">${esc(fmtDay(ev.date))} · taps save instantly.</p>`+(ms.length?ms.map(m=>`<div class="attrow"><b>${esc(nm(m.id))}</b><span class="seg">${ATT.map(([k,l])=>`<button type="button" data-act="mark" data-id="${esc(ev.id)}" data-u="${esc(m.id)}" data-v="${k}" class="${cur(m.id)===k?'on':''}">${l}</button>`).join(' ')}</span></div>`).join(''):empty('Nobody is on the roster yet.')),
+  sheet(`Attendance: ${ev.title}`,`<p class="small mut" style="margin-top:0">${esc(fmtDay(ev.date))} · taps save instantly.</p>`+(ms.length?ms.map(m=>`<div class="attrow"><b>${esc(nm(m.id))} ${nick(m.id)}</b><span class="seg">${ATT.map(([k,l])=>`<button type="button" data-act="mark" data-id="${esc(ev.id)}" data-u="${esc(m.id)}" data-v="${k}" class="${cur(m.id)===k?'on':''}">${l}</button>`).join(' ')}</span></div>`).join(''):empty('Nobody is on the roster yet.')),
   {extra:ms.length?`<button type="button" class="ghost" id="allp">Mark the rest present</button>`:''});
   const b=$('#allp');if(b)b.onclick=async()=>{b.disabled=true;const rows=ms.filter(m=>!cur(m.id)).map(m=>({event_id:ev.id,user_id:m.id,status:'p'}));
     try{if(rows.length)await W('attendance',sb.from('attendance').upsert(rows));rows.forEach(r=>document.querySelector(`[data-act=mark][data-u="${CSS.escape(r.user_id)}"][data-v=p]`)?.classList.add('on'));b.textContent='Done ✓'}catch(e){$('#sherr').textContent=errMsg(e)}};
