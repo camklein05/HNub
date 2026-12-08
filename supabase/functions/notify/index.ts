@@ -215,7 +215,7 @@ Deno.serve(async req => {
     }
 
     if (!id) return json({ error: "missing id" }, 400);
-    const tbl: Record<string, string> = { announcement: "announcements", form: "forms", poll: "polls", election: "elections", event: "events", room: "events", conflict_request: "conflicts", conflict_decision: "conflicts" };
+    const tbl: Record<string, string> = { announcement: "announcements", form: "forms", poll: "polls", election: "elections", event: "events", room: "events", letter: "letters", conflict_request: "conflicts", conflict_decision: "conflicts" };
     const t = tbl[kind || ""];
     if (!t) return json({ error: "unknown kind" }, 400);
     const { data: r } = await db.from(t).select("*").eq("id", id).maybeSingle();
@@ -231,6 +231,11 @@ Deno.serve(async req => {
     if (kind === "poll") sent = await sendTo(await audience(r, false), { title: `Find A Time: ${r.title}`, body: "Add your availability.", url: "#poll-" + id }, me.id);
     if (kind === "election") sent = await sendTo(await audience(r, false), { title: `Election: ${r.position}`, body: r.mode === "interest" ? "Sign up if you're interested." : "Video submissions are open.", url: "#elections" }, me.id);
     if (kind === "event") sent = await sendTo(await audience(r, ["gig", "social"].includes(r.type)), { title: `New event: ${r.title}`, body: `${fmtDay(r.date)}${r.loc ? " · " + r.loc : ""}`, url: "#home" }, me.id);
+    if (kind === "letter") {
+      const { data: w } = await db.from("profiles").select("name").eq("id", r.by).maybeSingle();
+      const text = String(r.body || "").replace(/\s+/g, " ").trim();
+      sent = await sendTo("all", { title: `💌 Good luck letter from ${first(w?.name)}`, body: (r.occasion ? `For ${r.occasion}: ` : "") + (text.length > 110 ? text.slice(0, 107) + "…" : text), url: "#home", tag: "letter-" + id }, r.by);
+    }
     if (kind === "room") sent = await sendTo(await expected(id), { title: `${titleCase(r.title)} is in ${r.loc}`, body: `${fmtDay(r.date)}${r.start_t ? " at " + fmtT(r.start_t) : ""}`, url: "#home", tag: "room-" + id }, me.id);
     if (kind === "conflict_request") {
       const { data: who } = await db.from("profiles").select("name").eq("id", r.user_id).maybeSingle();

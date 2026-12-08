@@ -42,7 +42,7 @@ function upcoming(){return S.events.filter(e=>e.date>=today()).sort((a,b)=>(a.da
 function counts(eid){const c={yes:0,maybe:0,no:0};for(const r of S.rsvps){const v=(r.e||{})[eid];if(v)c[v]++}return c}
 
 /* ---------- data ---------- */
-const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses','fun_days','fun_spins','icca'];
+const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses','fun_days','fun_spins','icca','letters'];
 async function run(p){const {error}=await p;if(error)throw error}
 async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='profiles')checkBirthdays();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
 async function W(t,p){await run(p);await load(t)}
@@ -462,15 +462,30 @@ function calHTML(){
    ${calDay?`<h3 style="margin:16px 0 10px">${esc(fmtDay(calDay))}</h3>${sel.length?sel.map(eventCard).join(''):empty('Nothing on this day.')}`:'<p class="small mut" style="margin-top:10px">Tap a day to see its events.</p>'}`;
 }
 function annCard(a){return `<article class="card ann">${a.pinned?'<div class="pin">PINNED</div>':''}<h3>${esc(a.title)}</h3><div class="small mut">${a.at?esc(new Date(a.at).toLocaleDateString([],{month:'short',day:'numeric'})):''}${a.by?' · '+esc(nm(a.by)):''}${a.alumni&&!alum?' · <span style="color:var(--warn)">Alumni can see this</span>':''}</div>${a.body?`<p>${esc(a.body)}</p>`:''}${lead?`<button class="link" data-act="editAnn" data-id="${esc(a.id)}">Edit</button>`:''}</article>`}
+const DONATE='https://give.vanderbilt.edu/campaigns/55130/donations/new?a=9246364';
+const letters=()=>[...(R.letters||[])].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+function letterCard(l,mine){return `<article class="card letter"><div class="row" style="gap:10px;flex-wrap:nowrap">${avatar(l.by)}<div style="flex:1;min-width:0"><b>${esc(nm(l.by)||'An HN alum')}</b><div class="small mut">${l.occasion?'For '+esc(l.occasion)+' · ':''}${l.created_at?esc(new Date(l.created_at).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'})):''}</div></div></div><p>${esc(l.body)}</p>${mine?`<div class="row"><button class="link" data-act="editLetter" data-id="${esc(l.id)}">Edit</button></div>`:realPrez&&!previewAlum?`<div class="row"><button class="link small danger" data-act="delLetter" data-id="${esc(l.id)}">Delete</button></div>`:''}</article>`}
+function letterSheet(l={}){
+  if(previewAlum){toast("That's just the preview: only real alumni can send letters.");return}
+  sheet(l.id?'Edit your letter':'Write a Good Luck Letter',`<p class="help" style="margin-top:0">Your letter goes to everyone in HN right now, and they'll get a notification.</p>`+fld('What is it for? (optional)','occasion',l.occasion,'text','placeholder="ICCA, the Winter Concert, finals week…"')+area('Your letter','body',l.body,'required placeholder="Dear HN…" style="min-height:180px"'),
+  {submit:l.id?'Save':'Send letter',onSubmit:async fd=>{const id=l.id||uuid();
+    await W('letters',sb.from('letters').upsert({id,occasion:gv(fd,'occasion')||null,body:gv(fd,'body'),by:l.by||me}).then(r=>{if(r.error&&/letters/.test(r.error.message))r.error={message:'Letters need a quick database update first: run letters.sql in Supabase.'};return r}));
+    if(!l.id){notify('letter',id);toast('Sent! The group will love it.')}},
+   onDelete:l.id?()=>W('letters',sb.from('letters').delete().eq('id',l.id)):null});
+}
+function allLettersSheet(){sheet(`Good luck letters (${letters().length})`,letters().map(l=>letterCard(l,false)).join('')||empty('No letters yet.'),{wide:true})}
 function vAlumHome(){
   const up=upcoming(),shown=showAllUp?up:up.slice(0,3);
   const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
   const first=(names[me]||'').split(' ')[0]||'friend';
   return bdayBanner()+`<div class="note alumnote"><span style="flex:1"><b>Welcome back, ${esc(first)}!</b> You're an HN alum. Come see us perform, listen to the repertoire, add photos, and keep your profile up to date.</span></div>
+  <div class="alumacts"><div class="card alumact"><div style="font-size:28px">💌</div><div style="flex:1"><b>Write a Good Luck Letter</b><div class="small mut">Send the current group some love before a show, ICCA or finals.</div></div><button class="btn" data-act="addLetter">Write</button></div>
+  <div class="card alumact donate"><div style="font-size:28px">💸</div><div style="flex:1"><b>Donate</b><div class="small mut">(please, we are in dire need of money)</div></div><a class="btn" href="${DONATE}" target="_blank" rel="noopener">Donate</a></div></div>
   <div class="grid2"><section><div class="hd"><h2>Come see us</h2><span class="sp"></span>${up.length?`<span class="segv"><button data-act="evView" data-v="list" class="${evView==='list'?'on':''}">List</button><button data-act="evView" data-v="cal" class="${evView==='cal'?'on':''}">Calendar</button></span>`:''}</div>
   ${evView==='cal'&&up.length?calHTML():`${shown.length?shown.map(eventCard).join(''):empty('No shows on the calendar right now. Check back soon!')}
   ${up.length>3?`<button class="ghost" data-act="moreUp">${showAllUp?'Show fewer':`See all ${up.length} upcoming shows`}</button>`:''}`}</section>
   <section style="margin-top:0"><h2 style="margin-bottom:14px">News from HN</h2>${ann.length?ann.map(annCard).join(''):empty('No alumni news yet.')}
+  ${(()=>{const mine=letters().filter(l=>l.by===me);return mine.length?`<h2 style="margin:28px 0 14px">Your letters</h2>${mine.map(l=>letterCard(l,true)).join('')}`:''})()}
   <div class="card row" style="margin-top:16px"><div><b>The current group</b><div class="small mut">${S.members.length} members · ${S.alumni.length} alumni on HNub</div></div><span class="sp"></span><a class="ghost" href="#people">See everyone</a></div></section></div>`;
 }
 function vHome(){
@@ -480,7 +495,7 @@ function vHome(){
   const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
   return getAppCard(true)+bdayBanner()+`<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span><span class="segv"><button data-act="evView" data-v="list" class="${evView==='list'?'on':''}">List</button><button data-act="evView" data-v="cal" class="${evView==='cal'?'on':''}">Calendar</button></span>${addBtn('addEvent','Add event')}</div>
   ${evView==='cal'?calHTML():`${shown.length?shown.map(eventCard).join(''):empty('Nothing on the calendar yet.')}
-  ${up.length>2?`<button class="ghost" data-act="moreUp">${showAllUp?'Show fewer':`See all ${up.length} upcoming events`}</button>`:''}`}</section>
+  ${up.length>2?`<button class="ghost" data-act="moreUp">${showAllUp?'Show fewer':`See all ${up.length} upcoming events`}</button>`:''}`}${(()=>{const ls=letters();return ls.length?`<div class="hd" style="margin-top:28px"><h2>Good luck letters 💌</h2><span class="sp"></span>${ls.length>2?`<button class="ghost" data-act="allLetters">Read all ${ls.length}</button>`:''}</div>${ls.slice(0,2).map(l=>letterCard(l,false)).join('')}`:''})()}</section>
   <section style="margin-top:0"><h2 style="margin-bottom:14px">Your to-dos</h2>
   ${todo.map(f=>`<div class="card row"><div><b>${esc(f.title)}</b>${f.due?`<div class="small ${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</div>`:''}</div><span class="sp"></span><button class="btn" data-act="fill" data-id="${esc(f.id)}">Fill out</button></div>`).join('')}
   ${polls.map(p=>`<div class="card row"><div><b>${esc(p.title)}</b><div class="small mut">Mark when you're free</div></div><span class="sp"></span><a class="btn" href="#poll-${esc(p.id)}">Add times</a></div>`).join('')}
@@ -1162,6 +1177,10 @@ document.addEventListener('click',async e=>{
   if(a==='iccaMove'){const d=iccaData(),set=d.set.filter(x=>S.songs.some(s=>s.id===x.song_id)),i=+b.dataset.i,j=i+ +b.dataset.v;if(j<0||j>=set.length)return;[set[i],set[j]]=[set[j],set[i]];try{await saveIcca({set:set.map(x=>({song_id:x.song_id}))})}catch(err){toast(errMsg(err))}return}
   if(a==='spin')return spinWheel();
   if(a==='members')return membersSheet();
+  if(a==='addLetter')return letterSheet();
+  if(a==='editLetter')return letterSheet((R.letters||[]).find(l=>l.id===id));
+  if(a==='allLetters')return allLettersSheet();
+  if(a==='delLetter'){if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Tap again to delete';return}try{await W('letters',sb.from('letters').delete().eq('id',id));toast('Letter deleted.');if(!$('#sh').hidden)allLettersSheet()}catch(err){toast(errMsg(err))}return}
   if(a==='exitPreview'){previewAlum=false;derive();location.hash='people';render();return}
   if(a==='rmMember')return rmMember(b);
   if(a==='setRoom'){if(!admin)return;return roomSheet(find('events'))}
