@@ -77,6 +77,7 @@ let rq=0;function sched(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!pa
 let curProfile=null,bdayPreview=false;
 function route(){let h=location.hash.slice(1)||'home';if(h==='birthday-preview'){bdayPreview=true;history.replaceState(null,'','#home');h='home';setTimeout(()=>confetti(220),300)}if(h==='profile'){curProfile=me;return'profile'}if(h.startsWith('profile-')){curProfile=h.slice(8);return'profile'}if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
 function render(){
+  if(mustInstall()&&!recovering){document.body.classList.add('signedout');drawHero(false);$('#view').innerHTML=installWall();return}
   const out=!me||recovering;
   document.body.classList.toggle('signedout',out);
   if(!sb){$('#view').innerHTML=setupView();drawHero(false);return}
@@ -293,6 +294,16 @@ function getAppCard(dismissable){
     :installEvt?`<button class="btn" data-act="installApp" style="margin-top:6px">Install HNub</button>`
     :`<ol class="gsteps"><li>Tap the <b>⋮</b> menu in the top right of Chrome.</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Open <b>HNub</b> from your home screen.</li></ol>`;
   return `<section class="getapp"><img src="apple-touch-icon.png" alt="" class="gicon"><div style="flex:1;min-width:200px"><b>Get the HNub app</b><p class="small" style="margin:2px 0 6px;color:#d4d4d8">Put HNub on your home screen so it opens like an app${ios?' and can send you notifications':''}.</p>${steps}</div>${dismissable?'<button class="x sm" data-act="getAppX" aria-label="Dismiss">×</button>':''}</section>`;
+}
+const inAppBrowser=()=>/Instagram|FBAN|FBAV|GroupMe|Snapchat|Line\/|LinkedInApp|GSA\//i.test(navigator.userAgent);
+const mustInstall=()=>isPhone()&&!standalone();
+function installWall(){
+  const ios=isIOS(),inapp=inAppBrowser();
+  const steps=inapp?`<ol class="gsteps big"><li>This link opened inside another app. Tap <b>⋯</b> or the compass icon and choose <b>Open in ${ios?'Safari':'Chrome'}</b>.</li><li>Then follow the steps that appear there.</li></ol>`
+    :ios?`<ol class="gsteps big"><li>Tap the <b>Share</b> button <span class="mut">(the square with an arrow, at the bottom of Safari or top right in Chrome)</span>.</li><li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Close this page and open <b>HNub</b> from your Home Screen.</li></ol>`
+    :installEvt?`<button class="btn big" data-act="installApp" style="margin:6px 0 10px">Install HNub</button><p class="small mut">Then open HNub from your home screen.</p>`
+    :`<ol class="gsteps big"><li>Tap the <b>⋮</b> menu in the top right of Chrome.</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Close this page and open <b>HNub</b> from your home screen.</li></ol>`;
+  return `<div class="wall"><img src="apple-touch-icon.png" alt="HNub" class="wicon"><h1>Get the HNub app</h1><p class="mut">HNub only opens from your home screen. It takes 10 seconds:</p>${steps}<p class="small mut" style="margin-top:18px">Already added it? Open <b>HNub</b> from your home screen instead of this page.</p></div>`;
 }
 /* ---------- Fun Wheel ---------- */
 const funKey=()=>'hnub-fun-'+today();
