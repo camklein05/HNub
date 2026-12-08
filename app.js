@@ -74,8 +74,8 @@ function derive(){
 
 /* ---------- render ---------- */
 let rq=0;function sched(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!painting)render()})}
-let curProfile=null;
-function route(){const h=location.hash.slice(1)||'home';if(h==='profile'){curProfile=me;return'profile'}if(h.startsWith('profile-')){curProfile=h.slice(8);return'profile'}if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
+let curProfile=null,bdayPreview=false;
+function route(){let h=location.hash.slice(1)||'home';if(h==='birthday-preview'){bdayPreview=true;history.replaceState(null,'','#home');h='home';setTimeout(()=>confetti(220),300)}if(h==='profile'){curProfile=me;return'profile'}if(h.startsWith('profile-')){curProfile=h.slice(8);return'profile'}if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
 function render(){
   const out=!me||recovering;
   document.body.classList.toggle('signedout',out);
@@ -241,7 +241,7 @@ function eventCard(ev){
 const todayMD=()=>{const d=new Date();return `${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
 const isLeap=y=>y%4===0&&(y%100!==0||y%400===0);
 function bdayToday(b){if(!b)return false;const t=todayMD();if(b===t)return true;return b==='02-29'&&t==='02-28'&&!isLeap(new Date().getFullYear())}
-const birthdayPeople=()=>(R.profiles||[]).filter(p=>bdayToday(p.birthday));
+const birthdayPeople=()=>(R.profiles||[]).filter(p=>bdayToday(p.birthday)||(bdayPreview&&p.id===me));
 function confetti(n=180){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   const c=document.createElement('canvas');c.className='confetti';document.body.appendChild(c);const x=c.getContext('2d');
