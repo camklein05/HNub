@@ -20,7 +20,7 @@ const uuid=()=>crypto.randomUUID();
 const CFG=window.HNUB||{};
 const sb=(CFG.url&&CFG.key&&window.supabase)?window.supabase.createClient(CFG.url,CFG.key):null;
 
-let me=null,myEmail='',admin=false,lead=false,painting=false,authMode='in',recovering=false;
+let isPrez=false,me=null,myEmail='',admin=false,lead=false,painting=false,authMode='in',recovering=false;
 let songF='all',songQ='',faqQ='',curPoll=null,selCell=null,showAllUp=false;
 const R={};
 const S={settings:{},members:[],events:[],songs:[],ann:[],forms:[],elections:[],polls:[],rsvps:[],responses:[],cands:[],avail:[],att:[],faq:[],ask:[],photos:[],tree:[]};
@@ -51,9 +51,9 @@ function derive(){
   const al=R.allowed||[],pr=R.profiles||[];
   const alBy=Object.fromEntries(al.map(a=>[a.email,a]));
   for(const p of pr)names[p.id]=p.name||alBy[p.email]?.name||'';
-  const mine=alBy[myEmail];admin=!!mine?.is_officer;lead=['President','Vice President'].includes(mine?.title);
+  const mine=alBy[myEmail];admin=!!mine?.title||!!mine?.is_officer;isPrez=mine?.title==='President';lead=['President','Vice President'].includes(mine?.title);
   const idOf=title=>pr.find(p=>alBy[p.email]?.title===title)?.id||'';
-  S.settings={president:idOf('President'),vp:idOf('Vice President')};
+  S.settings={president:idOf('President'),vp:idOf('Vice President'),titles:Object.fromEntries(pr.filter(p=>alBy[p.email]?.title).map(p=>[p.id,alBy[p.email].title]))};
   S.members=pr.map(p=>({id:p.id,role:p.role,phone:p.phone,email:p.email}));
   S.events=(R.events||[]).map(e=>({id:e.id,title:e.title,type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes}));
   S.rsvps=groupBy(R.rsvps,'e',r=>({k:r.event_id,v:r.status}));
@@ -81,7 +81,7 @@ function render(){
   if(R.allowed&&!R.allowed.length){drawHero(false);$('#view').innerHTML=`<div class="auth"><img src="hn-mark.png" alt="" style="width:110px"><h1>Members only</h1><p class="mut">${esc(myEmail)} isn't on the Harmonic Notion list. Ask an officer to add you.</p><button class="ghost" data-act="signout">Sign out</button></div>`;return}
   const r=route();
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(r==='poll'?'when':r)));
-  $('#setbtn').hidden=!admin;
+  $('#setbtn').hidden=!isPrez;
   const on=document.querySelector('#tabs a.on'),tb=$('#tabs');if(on&&tb.scrollWidth>tb.clientWidth&&(on.offsetLeft<tb.scrollLeft||on.offsetLeft+on.offsetWidth>tb.scrollLeft+tb.clientWidth))tb.scrollLeft=on.offsetLeft-16;
   drawHero(r==='home');
   const v={home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
@@ -241,8 +241,8 @@ function drawSongs(){
   ${admin?`<button class="link" data-act="editSong" data-id="${esc(s.id)}">Edit</button>`:''}</article>`}).join('')}</div>`:empty(S.songs.length?'No songs match.':'No songs in the repertoire yet.');
 }
 function vPeople(){
-  const lead=uid=>uid===S.settings.president?'President':uid===S.settings.vp?'Vice President':'';
-  return head('People',`<button class="ghost" data-act="editMe">Edit my profile</button><button class="ghost" data-act="signout">Sign out</button>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up</p>
+  const lead=uid=>(S.settings.titles||{})[uid]||'';
+  return head('People',`${isPrez?'<button class="ghost" data-act="settings">Officers &amp; leadership</button>':''}<button class="ghost" data-act="editMe">Edit my profile</button><button class="ghost" data-act="signout">Sign out</button>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up</p>
   ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(m=>`<div class="person"><b>${esc(nm(m.id))}</b>${lead(m.id)||m.role?`<div class="small" style="color:var(--cy)">${esc([...new Set([lead(m.id),m.role].filter(Boolean).map(x=>x.trim()))].join(' · '))}</div>`:''}<div class="small mut">${esc(m.email||'')}</div>${m.phone?`<div class="small mut">${esc(m.phone)}</div>`:''}</div>`).join('')}</div>`:empty('Nobody has signed up yet.')}`;
 }
 function vTree(){
@@ -412,14 +412,20 @@ function meSheet(){
   sheet('My profile',`<p class="mut" style="margin-top:0">${esc(names[me]||'')} · ${esc(myEmail)}</p>`+fld('Role in the group','role',p.role,'text','placeholder="Music director, treasurer…"')+fld('Phone','phone',p.phone,'tel')+`<p class="help">Your email and phone are visible to the group.</p>`,
   {onSubmit:fd=>W('profiles',sb.from('profiles').update({role:gv(fd,'role'),phone:gv(fd,'phone')}).eq('id',me)),extra:'<button type="button" class="ghost" data-act="signout">Sign out</button>'});
 }
+const TITLES=['President','Vice President','Music Director','Treasurer','PR Chair','Choreographer'];
 function setSheet(){
+  if(!isPrez){toast('Only the President can change officers.');return}
   const al=[...(R.allowed||[])].sort((a,b)=>a.name.localeCompare(b.name));
-  sheet('Officers & leadership',`<p class="help" style="margin-top:0">Officers post events, songs and announcements, take attendance, answer FAQs and run elections. Only the President and Vice President launch forms and Find-a-time polls.</p>`+
-   `<div style="overflow-x:auto"><table><thead><tr><th>Member</th><th>Officer</th><th>Title</th></tr></thead><tbody>${al.map((a,i)=>`<tr><td>${esc(a.name)}<div class="small mut">${esc(a.email)}</div></td><td><input type="checkbox" name="o${i}" ${a.is_officer?'checked':''} aria-label="Officer" style="width:20px;height:20px;accent-color:var(--cy)"></td><td><select name="t${i}" style="padding:6px;border-radius:8px;background:var(--bg);border:1px solid var(--line)">${[['','—'],['President','President'],['Vice President','Vice President']].map(([k,l])=>`<option value="${k}" ${(a.title||'')===k?'selected':''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`,
+  sheet('Officers & leadership',`<p class="help" style="margin-top:0">Anyone with a title is an officer: they can post events, songs and announcements, take attendance, answer FAQs and run elections. Only the President and Vice President launch forms and Find-a-time polls, and only the President can change this list.</p>`+
+   `<div style="overflow-x:auto"><table><thead><tr><th>Member</th><th>Title</th></tr></thead><tbody>${al.map((a,i)=>`<tr><td style="overflow-wrap:anywhere">${esc(a.name)}<div class="small mut">${esc(a.email)}</div></td><td><select name="t${i}" aria-label="Title for ${esc(a.name)}" style="padding:8px;border-radius:8px;background:var(--bg);border:1px solid var(--line);min-width:128px;max-width:100%">${[['','—'],...TITLES.map(t=>[t,t])].map(([k,l])=>`<option value="${esc(k)}" ${(a.title||'')===k?'selected':''}>${esc(l)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`,
   {wide:true,onSubmit:async fd=>{
-    const ch=al.map((a,i)=>({a,o:!!fd.get('o'+i),t:gv(fd,'t'+i)||null})).filter(x=>x.o!==!!x.a.is_officer||x.t!==(x.a.title||null));
-    if(ch.filter(x=>x.t==='President').length+al.filter(a=>a.title==='President'&&!ch.find(x=>x.a===a)).length>1)throw{message:'Pick only one President.'};
-    for(const x of ch)await run(sb.from('allowed').update({is_officer:x.o||!!x.t,title:x.t}).eq('email',x.a.email));
+    const next=al.map((a,i)=>({a,t:gv(fd,'t'+i)||null}));
+    const n=t=>next.filter(x=>x.t===t).length;
+    if(n('President')!==1)throw{message:'Pick exactly one President.'};
+    if(n('Vice President')>1)throw{message:'Pick only one Vice President.'};
+    const ch=next.filter(x=>x.t!==(x.a.title||null)||!!x.t!==!!x.a.is_officer);
+    ch.sort((x,y)=>(x.a.email===myEmail)-(y.a.email===myEmail)); // change your own title last, so you keep permission until the end
+    for(const x of ch)await run(sb.from('allowed').update({is_officer:!!x.t,title:x.t}).eq('email',x.a.email));
     await load('allowed')}});
 }
 function whoSheet(ev){
