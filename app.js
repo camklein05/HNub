@@ -254,7 +254,9 @@ async function pushOn(btn){
   btn.disabled=true;btn.textContent='Turning on…';
   try{
     const perm=await Notification.requestPermission();if(perm!=='granted'){pushState=perm==='denied'?'denied':'off';throw{message:'Notifications weren\'t allowed.'}}
-    const {data,error}=await sb.functions.invoke('notify',{body:{kind:'key'}});if(error||!data?.publicKey)throw{message:"The notification server isn't set up yet. Ask Cameron."};
+    const {data,error}=await sb.functions.invoke('notify',{body:{kind:'key'}});
+    if(error||!data?.publicKey){let why='';try{const r=error?.context;if(r){why=`${r.status} `;const t=await r.text();why+=t.slice(0,160)}else why=String(error?.message||'no reply')}catch(_){why=String(error?.message||'')}
+      throw{message:`The notification server didn't answer (${why.trim()||'no key'}). Send Cameron a screenshot of this.`}}
     const r=swReg||await navigator.serviceWorker.ready;
     let sub=await r.pushManager.getSubscription();if(!sub)sub=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(data.publicKey)});
     const j=sub.toJSON();await run(sb.from('push_subs').upsert({endpoint:j.endpoint,user_id:me,p256dh:j.keys.p256dh,auth:j.keys.auth}));
