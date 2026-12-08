@@ -20,10 +20,10 @@ const uuid=()=>crypto.randomUUID();
 const CFG=window.HNUB||{};
 const sb=(CFG.url&&CFG.key&&window.supabase)?window.supabase.createClient(CFG.url,CFG.key):null;
 
-let isPrez=false,core=false,me=null,myEmail='',admin=false,lead=false,painting=false,authMode='in',recovering=false;
+let alum=false,myStatus='active',isPrez=false,core=false,me=null,myEmail='',admin=false,lead=false,painting=false,authMode='in',recovering=false;
 let songF='all',songQ='',faqQ='',curPoll=null,selCell=null,showAllUp=false;
 const R={};
-const S={conf:[],settings:{},members:[],events:[],songs:[],ann:[],forms:[],elections:[],polls:[],rsvps:[],responses:[],cands:[],avail:[],att:[],faq:[],ask:[],photos:[],tree:[]};
+const S={conf:[],settings:{},members:[],active:[],alumni:[],events:[],songs:[],ann:[],forms:[],elections:[],polls:[],rsvps:[],responses:[],cands:[],avail:[],att:[],faq:[],ask:[],photos:[],tree:[]};
 const names={};let status='';
 
 const nm=id=>names[id]||(id===me?'You':'A member');
@@ -55,12 +55,17 @@ function derive(){
   const mine=alBy[myEmail];admin=!!mine?.title||!!mine?.is_officer;isPrez=mine?.title==='President';lead=['President','Vice President'].includes(mine?.title);core=['President','Vice President','Music Director'].includes(mine?.title);
   const idOf=title=>pr.find(p=>alBy[p.email]?.title===title)?.id||'';
   S.settings={president:idOf('President'),vp:idOf('Vice President'),titles:Object.fromEntries(pr.filter(p=>alBy[p.email]?.title).map(p=>[p.id,alBy[p.email].title]))};
-  S.members=pr.filter(p=>!al.length||alBy[p.email]).map(p=>({...p}));
+  myStatus=alBy[myEmail]?.status||'active';alum=myStatus==='alumni';
+  const stOf=p=>alBy[p.email]?.status||'active';
+  S.members=pr.filter(p=>(!al.length||alBy[p.email])&&stOf(p)!=='alumni').map(p=>({...p,status:stOf(p)}));
+  S.active=S.members.filter(p=>p.status==='active');
+  S.alumni=pr.filter(p=>alBy[p.email]&&stOf(p)==='alumni').map(p=>({...p,status:'alumni'}));
   S.events=(R.events||[]).map(e=>({id:e.id,title:titleCase(e.title),type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes}));
   S.rsvps=groupBy(R.rsvps,'e',r=>({k:r.event_id,v:r.status}));
   S.att=groupBy(R.attendance,'e',r=>({k:r.event_id,v:r.status}));
   S.songs=R.songs||[];
-  S.ann=(R.announcements||[]).map(a=>({...a,at:a.created_at}));
+  S.ann=(R.announcements||[]).filter(a=>!alum||a.alumni).map(a=>({...a,at:a.created_at}));
+  if(alum)S.events=S.events.filter(e=>['gig','social'].includes(e.type)&&!isReh(e));
   S.forms=(R.forms||[]).map(f=>({...f,desc:f.descr,at:f.created_at}));
   S.responses=groupBy(R.responses,'f',r=>({k:r.form_id,v:{a:r.answers||{},at:r.at}}));
   S.elections=(R.elections||[]).map(e=>({...e,desc:e.descr}));
@@ -76,6 +81,7 @@ function derive(){
 let rq=0;function sched(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!painting&&!spinning)render()})}
 let curProfile=null,bdayPreview=false;
 function route(){let h=location.hash.slice(1)||'home';if(h==='birthday-preview'){bdayPreview=true;history.replaceState(null,'','#home');h='home';setTimeout(()=>confetti(220),300)}if(h==='profile'){curProfile=me;return'profile'}if(h.startsWith('profile-')){curProfile=h.slice(8);return'profile'}if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
+const ALUM_OFF=['forms','elections','when','faq','conflicts','attendance','fun'];
 function render(){
   if(mustInstall()&&!recovering){document.body.classList.add('signedout');drawHero(false);$('#view').innerHTML=installWall();return}
   const out=!me||recovering;
@@ -88,6 +94,9 @@ function render(){
   $('#setbtn').hidden=!isPrez;
   document.querySelectorAll('a[href="#profile"]:not(#tabs a)').forEach(x=>x.classList.toggle('on',r==='profile'&&curProfile===me));
   const attTab=document.querySelector('#tabs a[href="#attendance"]');if(attTab)attTab.hidden=!admin;
+  for(const k of ALUM_OFF){const t=document.querySelector(`#tabs a[href="#${k}"]`);if(t&&k!=='attendance')t.hidden=alum}
+  document.body.classList.toggle('alum',alum);
+  if(alum&&ALUM_OFF.includes(r==='poll'?'when':r)){location.replace('#home');return}
   const on=document.querySelector('#tabs a.on'),tb=$('#tabs');if(on&&tb.scrollWidth>tb.clientWidth&&(on.offsetLeft<tb.scrollLeft||on.offsetLeft+on.offsetWidth>tb.scrollLeft+tb.clientWidth))tb.scrollLeft=on.offsetLeft-16;
   drawHero(r==='home');
   if(r==='attendance'&&!admin){if(R.allowed){location.replace('#home');return}$('#view').innerHTML='<p class="mut">Loading…</p>';return}
@@ -317,7 +326,7 @@ let funSeenMem='',funLoading=false,funErr='',spinning=false;
 const funSeen=()=>{if(funSeenMem===today())return true;try{return localStorage.getItem(funKey())==='1'}catch(e){return false}};
 const markFunSeen=()=>{funSeenMem=today();try{localStorage.setItem(funKey(),'1')}catch(e){};if(me&&sb)sb.from('fun_spins').upsert({day:today(),user_id:me},{onConflict:'day,user_id',ignoreDuplicates:true}).then(()=>load('fun_spins'))};
 const funToday=()=>(R.fun_days||[]).find(f=>f.day===today());
-const funLocked=()=>!!(me&&R.profiles&&R.allowed?.length&&!funSeen()&&!funErr);
+const funLocked=()=>!!(me&&R.profiles&&R.allowed?.length&&myStatus==='active'&&!funSeen()&&!funErr);
 async function ensureFun(){
   if(funToday()||funLoading)return;funLoading=true;
   try{const {data,error}=await sb.functions.invoke('notify',{body:{kind:'fun_pick'}});if(error||!data?.fun)throw error||new Error('no pick');await load('fun_days')}
@@ -337,7 +346,7 @@ function wheelSVG(people){
   return `<svg viewBox="0 0 320 320" class="wsvg" aria-hidden="true"><g id="wrot" style="transform-origin:160px 160px">${parts.join('')}</g><circle cx="160" cy="160" r="26" fill="#09090b" stroke="#f4f4f5" stroke-width="3"/><text x="160" y="161" fill="#f4f4f5" font-size="13" font-weight="800" text-anchor="middle" dominant-baseline="middle" font-family="Inter Tight,sans-serif">HN</text></svg>`;
 }
 function spinActivity(){
-  const sp=R.fun_spins||[],t=today(),ppl=[...(R.profiles||[])].sort((a,b)=>nm(a.id).localeCompare(nm(b.id)));
+  const sp=R.fun_spins||[],t=today(),ppl=[...S.active].sort((a,b)=>nm(a.id).localeCompare(nm(b.id)));
   const done=new Set(sp.filter(x=>x.day===t).map(x=>x.user_id)),yes=ppl.filter(p=>done.has(p.id)),no=ppl.filter(p=>!done.has(p.id));
   const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-i);return ymd(d)});
   const when=id=>{const r=sp.find(x=>x.day===t&&x.user_id===id);return r?.at?new Date(r.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''};
@@ -349,7 +358,7 @@ function spinActivity(){
 }
 function vFun(){
   ensureFun();
-  const f=funToday(),people=[...(R.profiles||[])].sort((a,b)=>a.id.localeCompare(b.id));
+  const f=funToday(),people=[...S.active].sort((a,b)=>a.id.localeCompare(b.id));
   const seen=funSeen(),idx=f?people.findIndex(p=>p.id===f.user_id):-1;
   const intro=funLocked()?`<div class="note" style="border-left-color:var(--cy)"><span style="flex:1"><b>Daily Fun Wheel.</b> Spin today's wheel to unlock HNub.</span></div>`:'';
   const hist=(R.fun_days||[]).filter(d=>d.day<today()).sort((a,b)=>b.day.localeCompare(a.day)).slice(0,7);
@@ -443,7 +452,20 @@ function calHTML(){
   return `<div class="cal2"><div class="ch"><button class="ghost" data-act="calNav" data-v="-1" aria-label="Previous month">‹</button><b>${esc(calMonth.toLocaleDateString([],{month:'long',year:'numeric'}))}</b><button class="ghost" data-act="calNav" data-v="1" aria-label="Next month">›</button></div><div class="cgrid">${g}</div></div>
    ${calDay?`<h3 style="margin:16px 0 10px">${esc(fmtDay(calDay))}</h3>${sel.length?sel.map(eventCard).join(''):empty('Nothing on this day.')}`:'<p class="small mut" style="margin-top:10px">Tap a day to see its events.</p>'}`;
 }
+function annCard(a){return `<article class="card ann">${a.pinned?'<div class="pin">PINNED</div>':''}<h3>${esc(a.title)}</h3><div class="small mut">${a.at?esc(new Date(a.at).toLocaleDateString([],{month:'short',day:'numeric'})):''}${a.by?' · '+esc(nm(a.by)):''}${a.alumni&&!alum?' · <span style="color:var(--warn)">Alumni can see this</span>':''}</div>${a.body?`<p>${esc(a.body)}</p>`:''}${lead?`<button class="link" data-act="editAnn" data-id="${esc(a.id)}">Edit</button>`:''}</article>`}
+function vAlumHome(){
+  const up=upcoming(),shown=showAllUp?up:up.slice(0,3);
+  const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
+  const first=(names[me]||'').split(' ')[0]||'friend';
+  return bdayBanner()+`<div class="note alumnote"><span style="flex:1"><b>Welcome back, ${esc(first)}!</b> You're an HN alum. Come see us perform, listen to the repertoire, add photos, and keep your profile up to date.</span></div>
+  <div class="grid2"><section><div class="hd"><h2>Come see us</h2><span class="sp"></span>${up.length?`<span class="segv"><button data-act="evView" data-v="list" class="${evView==='list'?'on':''}">List</button><button data-act="evView" data-v="cal" class="${evView==='cal'?'on':''}">Calendar</button></span>`:''}</div>
+  ${evView==='cal'&&up.length?calHTML():`${shown.length?shown.map(eventCard).join(''):empty('No shows on the calendar right now. Check back soon!')}
+  ${up.length>3?`<button class="ghost" data-act="moreUp">${showAllUp?'Show fewer':`See all ${up.length} upcoming shows`}</button>`:''}`}</section>
+  <section style="margin-top:0"><h2 style="margin-bottom:14px">News from HN</h2>${ann.length?ann.map(annCard).join(''):empty('No alumni news yet.')}
+  <div class="card row" style="margin-top:16px"><div><b>The current group</b><div class="small mut">${S.members.length} members · ${S.alumni.length} alumni on HNub</div></div><span class="sp"></span><a class="ghost" href="#people">See everyone</a></div></section></div>`;
+}
 function vHome(){
+  if(alum)return vAlumHome();
   const up=upcoming(),shown=showAllUp?up:up.slice(0,2);
   const todo=S.forms.filter(f=>!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>isOpenE(e)&&!(e.mode==='interest'&&(myDoc('cands').r||{})[e.id]));
   const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
@@ -459,13 +481,13 @@ function vHome(){
   ${core&&S.conf.some(c=>c.status==='pending')?`<div class="card row"><div><b>Conflict requests</b><div class="small mut">${S.conf.filter(c=>c.status==='pending').length} waiting for review</div></div><span class="sp"></span><a class="btn" href="#conflicts">Review</a></div>`:''}
   ${!todo.length&&!polls.length&&!els.length&&!(core&&S.conf.some(c=>c.status==='pending'))?empty("You're all caught up."):''}
   <div class="hd" style="margin-top:28px"><h2>Announcements</h2><span class="sp"></span>${addBtn('addAnn','Post')}</div>
-  ${ann.length?ann.map(a=>`<article class="card ann">${a.pinned?'<div class="pin">PINNED</div>':''}<h3>${esc(a.title)}</h3><div class="small mut">${a.at?esc(new Date(a.at).toLocaleDateString([],{month:'short',day:'numeric'})):''}${a.by?' · '+esc(nm(a.by)):''}</div>${a.body?`<p>${esc(a.body)}</p>`:''}${lead?`<button class="link" data-act="editAnn" data-id="${esc(a.id)}">Edit</button>`:''}</article>`).join(''):empty('No announcements yet.')}</section></div>`;
+  ${ann.length?ann.map(annCard).join(''):empty('No announcements yet.')}</section></div>`;
 }
 const isReh=e=>/rehearsal/i.test(e?.title||'');
 function attStats(uid){const e=(docOf('att',uid).e)||{};const c={p:0,l:0,x:0,a:0};for(const id in e)if(c[e[id]]!=null&&S.events.some(v=>v.id===id&&isReh(v)))c[e[id]]++;const n=c.p+c.l+c.a;c.rate=n?Math.round((c.p+c.l)/n*100):null;return c}
 function vAtt(){
   const past=S.events.filter(e=>e.date<=today()&&isReh(e)).sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||'')));
-  const rows=admin?[...S.members].sort(byName):(mem(me)?[mem(me)]:[]),my=attStats(me);
+  const rows=admin?[...S.active].sort(byName):(mem(me)?[mem(me)]:[]),my=attStats(me);
   let out=head('Attendance');
   if(false)out+=`<div class="card row" style="margin-bottom:22px"><div><div class="small mut">Your attendance</div><div class="big">${my.rate==null?'—':my.rate+'%'}</div></div><span class="sp"></span><div class="small mut">${my.p} present · ${my.l} late · ${my.x} excused · ${my.a} absent</div></div>`;
   out+=`<section><h2 style="margin-bottom:10px">${admin?'Everyone':'Your record'}</h2>${rows.length?`<div class="card" style="padding:4px 8px;overflow-x:auto"><table><thead><tr><th>Name</th><th class="n">Present</th><th class="n">Late</th><th class="n">Excused</th><th class="n">Absent</th><th class="n">Rate</th><th></th></tr></thead><tbody>${rows.map(m=>{const c=attStats(m.id);return `<tr><td><b style="font-weight:500">${esc(nm(m.id))}</b>${nick(m.id)?'<br>'+nick(m.id):''}</td><td class="n">${c.p}</td><td class="n">${c.l}</td><td class="n">${c.x}</td><td class="n">${c.a}</td><td class="n">${c.rate==null?'—':c.rate+'%'}</td><td style="width:90px"><div class="bar"><i style="width:${c.rate||0}%"></i></div></td></tr>`}).join('')}</tbody></table></div><p class="small mut">Rate counts present and late; excused absences don't count against anyone.</p>`:empty('Nobody has signed up yet.')}</section>`;
@@ -586,18 +608,23 @@ function avatar(id,cls=''){const p=prof(id),u=p.avatar&&purl[p.avatar];const ini
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const fmtBday=b=>{const m=/^(\d{2})-(\d{2})$/.exec(b||'');return m?`${MONTHS[+m[1]-1]} ${+m[2]}`:''};
 const instaOk=h=>/^[A-Za-z0-9._]{1,30}$/.test(h||'');
+const MSTATUS={active:'Active',abroad:'Abroad',inactive:'Inactive',alumni:'Alumni'};
+const stTag=st=>st&&st!=='active'?`<span class="stag st-${esc(st)}">${esc(MSTATUS[st]||st)}</span>`:'';
+function personCard(m){const t=[...new Set([titleOf(m.id),m.role].filter(Boolean).map(x=>x.trim()))].join(' · ');
+  return `<a class="person pc" href="#profile-${esc(m.id)}">${avatar(m.id)}<div><b>${esc(nm(m.id))}</b>${nick(m.id)}${t?`<div class="small" style="color:var(--cy)">${esc(t)}</div>`:''}${m.status&&m.status!=='active'&&m.status!=='alumni'?`<div>${stTag(m.status)}</div>`:''}${m.grade&&m.status!=='alumni'?`<div class="small mut">${esc(m.grade)}</div>`:''}${bdayToday(m.birthday)?'<div class="small" style="color:var(--warn);font-weight:600">Birthday today!</div>':''}</div></a>`}
 function vPeople(){
   return head('People',`${lead?'<button class="ghost" data-act="members">Members</button>':''}${isPrez?'<button class="ghost" data-act="settings">Officers &amp; leadership</button>':''}<a class="ghost" href="#profile">My profile</a>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up · tap anyone to see their profile</p>
-  ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(m=>{const t=[...new Set([titleOf(m.id),m.role].filter(Boolean).map(x=>x.trim()))].join(' · ');
-   return `<a class="person pc" href="#profile-${esc(m.id)}">${avatar(m.id)}<div><b>${esc(nm(m.id))}</b>${nick(m.id)}${t?`<div class="small" style="color:var(--cy)">${esc(t)}</div>`:''}${m.grade?`<div class="small mut">${esc(m.grade)}</div>`:''}${bdayToday(m.birthday)?'<div class="small" style="color:var(--warn);font-weight:600">Birthday today!</div>':''}</div></a>`}).join('')}</div>`:empty('Nobody has signed up yet.')}`;
+  ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(personCard).join('')}</div>`:empty('Nobody has signed up yet.')}
+  ${S.alumni.length?`<div class="hd" style="margin-top:30px"><h2>Alumni</h2></div><div class="ppl">${[...S.alumni].sort(byName).map(personCard).join('')}</div>`:''}`;
 }
+
 function vProfile(){
   const id=curProfile,p=prof(id);
   if(!p.id)return `<a href="#people" class="link">← People</a>`+empty(R.profiles?'That profile wasn\'t found.':'Loading…');
   const mine=id===me,t=[...new Set([titleOf(id),p.role].filter(Boolean).map(x=>x.trim()))].join(' · ');
   const ig=instaOk(p.insta)?p.insta:'';
   const facts=[['Hometown',p.hometown],['Grade',p.grade],['In HN since',p.hn_since],['Birthday',fmtBday(p.birthday)],['Favorite HN song',p.fav_song],['Favorite Broadway musical',p.fav_musical],['Instagram',ig?`<a href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">@${esc(ig)}</a>`:'',1],['Email',p.email],['Phone',p.phone]].filter(f=>f[1]);
-  return `${mine?'':'<a href="#people" class="link">← People</a>'}<section class="phead">${avatar(id,'xl')}<div><h1>${esc(nm(id))}</h1>${nick(id)}${t?`<div style="color:var(--cy);font-weight:600;margin-top:8px">${esc(t)}</div>`:''}</div><span class="sp"></span>${mine?'<button class="btn" data-act="editMe">Edit profile</button>':''}</section>
+  return `${mine?'':'<a href="#people" class="link">← People</a>'}<section class="phead">${avatar(id,'xl')}<div><h1>${esc(nm(id))}</h1>${nick(id)}${(()=>{const st=((R.allowed||[]).find(a=>a.email===p.email)||{}).status;return st&&st!=='active'?`<div style="margin-top:8px">${stTag(st)}</div>`:''})()}${t?`<div style="color:var(--cy);font-weight:600;margin-top:8px">${esc(t)}</div>`:''}</div><span class="sp"></span>${mine?'<button class="btn" data-act="editMe">Edit profile</button>':''}</section>
   ${mine?notifCard():''}
   ${p.fun_fact?`<div class="card funfact"><div class="small mut">Fun fact</div><p>${esc(p.fun_fact)}</p></div>`:''}
   ${facts.length?`<dl class="facts">${facts.map(([k,v,html])=>`<div><dt>${esc(k)}</dt><dd>${html?v:esc(v)}</dd></div>`).join('')}</dl>`:empty(mine?'Your profile is empty. Tap “Edit profile” to fill it in.':'They haven\'t filled in their profile yet.')}
@@ -851,8 +878,8 @@ function songSheet(s={}){
   f.addEventListener('change',e=>{const m=e.target.name?.match(/^up_(.+)$/);if(!m||!e.target.files[0])return;const t=e.target.closest('.trow').querySelector('.tname');t.textContent='Ready: '+e.target.files[0].name;t.style.color='var(--cy)'});
 }
 function annSheet(a={}){
-  sheet(a.id?'Edit announcement':'Post announcement',fld('Headline','title',a.title,'text','required')+area('Message','body',a.body)+(lead?chk('Pin to the top','pinned',a.pinned):''),
-  {submit:a.id?'Save':'Post',onSubmit:async fd=>{const nid=a.id||uuid();await W('announcements',sb.from('announcements').upsert({id:nid,title:gv(fd,'title'),body:gv(fd,'body'),pinned:lead?!!fd.get('pinned'):!!a.pinned,by:a.by||me}));if(!a.id)notify('announcement',nid)},
+  sheet(a.id?'Edit announcement':'Post announcement',fld('Headline','title',a.title,'text','required')+area('Message','body',a.body)+(lead?chk('Pin to the top','pinned',a.pinned):'')+chk('Also show to alumni','alumni',a.alumni),
+  {submit:a.id?'Save':'Post',onSubmit:async fd=>{const nid=a.id||uuid();await W('announcements',sb.from('announcements').upsert({id:nid,title:gv(fd,'title'),body:gv(fd,'body'),pinned:lead?!!fd.get('pinned'):!!a.pinned,by:a.by||me,...(fd.get('alumni')||a.alumni?{alumni:!!fd.get('alumni')}:{})}).then(r=>{if(r.error&&/alumni/.test(r.error.message))r.error={message:'Showing announcements to alumni needs a quick database update first: run members-status.sql in Supabase.'};return r}));if(!a.id)notify('announcement',nid)},
    onDelete:a.id&&lead?()=>W('announcements',sb.from('announcements').delete().eq('id',a.id)):null});
 }
 const QTYPES=[['short','Short answer'],['long','Paragraph'],['choice','Multiple choice'],['checks','Checkboxes'],['yesno','Yes / No'],['scale','Agree / disagree scale'],['date','Date']];
@@ -1019,8 +1046,11 @@ function membersSheet(){
   if(!lead){toast('Only the President or Vice President can manage members.');return}
   const pr=R.profiles||[],al=[...(R.allowed||[])].map(a=>{const p=pr.find(x=>x.email===a.email);return {...a,name:p?.name||a.name,joined:!!p}}).sort((a,b)=>a.name.localeCompare(b.name));
   const canRm=a=>a.email!==myEmail&&(isPrez||(!a.title&&!a.is_officer));
-  sheet('Members',`<p class="help" style="margin-top:0">Only these ${al.length} Vanderbilt emails can sign in to HNub. Add new members after auditions, and remove people who have left or graduated. Removing someone signs them out of HNub and stops their notifications.${isPrez?'':' Only the President can remove board members.'}</p>
-   <div class="mlist">${al.map(a=>`<div class="mrow"><div style="flex:1;min-width:0"><b>${esc(a.name)}</b>${a.title?` <span class="small" style="color:var(--cy)">${esc(a.title)}</span>`:''}<div class="small mut" style="overflow-wrap:anywhere">${esc(a.email)}${a.joined?'':' · <span style="color:var(--warn)">hasn\'t signed up yet</span>'}</div></div>${canRm(a)?`<button type="button" class="ghost small danger" data-act="rmMember" data-email="${esc(a.email)}">Remove</button>`:''}</div>`).join('')}</div>
+  const canSt=a=>a.title!=='President'&&a.email!==myEmail&&(isPrez||(!a.title&&!a.is_officer));
+  const ord={active:0,abroad:1,inactive:2,alumni:3};al.sort((a,b)=>(ord[a.status||'active']-ord[b.status||'active'])||a.name.localeCompare(b.name));
+  sheet('Members',`<p class="help" style="margin-top:0">Only these ${al.length} Vanderbilt emails can sign in to HNub. Add new members after auditions, and remove people who have left or graduated. Removing someone signs them out of HNub and stops their notifications.${isPrez?'':' Only the President can change or remove board members.'}</p>
+   <details class="sthelp"><summary class="small">What do Abroad, Inactive and Alumni do?</summary><ul class="small mut"><li><b>Abroad</b> and <b>Inactive</b>: still in HNub and still get announcements and forms, but they're left out of attendance, rehearsal reminders and the Fun Wheel.</li><li><b>Alumni</b>: see the alumni version of HNub: shows and socials, the repertoire, photos, people, the Family Tree, and announcements you mark “Also show to alumni.” They lose any board title.</li></ul></details>
+   <div class="mlist">${al.map(a=>`<div class="mrow"><div style="flex:1;min-width:0"><b>${esc(a.name)}</b>${a.title?` <span class="small" style="color:var(--cy)">${esc(a.title)}</span>`:''}<div class="small mut" style="overflow-wrap:anywhere">${esc(a.email)}${a.joined?'':' · <span style="color:var(--warn)">hasn\'t signed up yet</span>'}</div></div><div class="mact">${canSt(a)?`<select data-status="${esc(a.email)}" aria-label="Status for ${esc(a.name)}">${Object.entries(MSTATUS).map(([k,l])=>`<option value="${k}" ${(a.status||'active')===k?'selected':''}>${l}</option>`).join('')}</select>`:stTag(a.status)}${canRm(a)?`<button type="button" class="ghost small danger" data-act="rmMember" data-email="${esc(a.email)}">Remove</button>`:''}</div></div>`).join('')}</div>
    <h4 style="margin:20px 0 0">Add a member</h4>`+fld('Full name','name','','text','placeholder="First Last" autocomplete="off"')+fld('Vanderbilt email','email','','email','placeholder="first.last@vanderbilt.edu" autocomplete="off" autocapitalize="off"')+`<p class="help">They'll be a Member. ${isPrez?'Give them a title in Officers &amp; leadership.':'The President can give them a title.'} Then send them the HNub link so they can create a password.</p>`,
   {submit:'Add member',onSubmit:async fd=>{
     const name=gv(fd,'name'),email=gv(fd,'email').toLowerCase();
@@ -1030,6 +1060,12 @@ function membersSheet(){
     try{await W('allowed',sb.from('allowed').insert({email,name:titleCase(name),is_officer:false,title:null}))}
     catch(err){throw /row-level|permission|policy/i.test(err.message||'')?{message:'Adding members needs a quick database update first: run members-rooms-reminders.sql in Supabase.'}:err}
     toast(`${titleCase(name)} can now sign up for HNub.`);setTimeout(membersSheet,60)}});
+  $('#shf').addEventListener('change',async e=>{const el=e.target.closest('[data-status]');if(!el)return;e.stopPropagation();
+    const email=el.dataset.status,st=el.value,who=al.find(a=>a.email===email);el.disabled=true;
+    try{const {error}=await sb.rpc('set_member_status',{target:email,new_status:st});
+      if(error)throw /set_member_status|function/i.test(error.message)&&!/President|Vice/.test(error.message)?{message:'Member status needs a quick database update first: run members-status.sql in Supabase.'}:error;
+      await Promise.all([load('allowed'),load('profiles')]);toast(`${who?.name||'Member'} is now ${MSTATUS[st]}.`);shDirty=false;membersSheet()}
+    catch(err){toast(errMsg(err));el.value=who?.status||'active';el.disabled=false}},true);
 }
 async function rmMember(b){
   const email=b.dataset.email;
@@ -1043,7 +1079,7 @@ async function rmMember(b){
 }
 function setSheet(){
   if(!isPrez){toast('Only the President can change officers.');return}
-  const pnm=em=>((R.profiles||[]).find(p=>p.email===em)||{}).name;const al=[...(R.allowed||[])].map(a=>({...a,name:pnm(a.email)||a.name})).sort((a,b)=>a.name.localeCompare(b.name));
+  const pnm=em=>((R.profiles||[]).find(p=>p.email===em)||{}).name;const al=[...(R.allowed||[])].filter(a=>a.status!=='alumni').map(a=>({...a,name:pnm(a.email)||a.name})).sort((a,b)=>a.name.localeCompare(b.name));
   sheet('Officers & leadership',`<p class="help" style="margin-top:0">Anyone with a title other than Member is on the board: they can post events, songs and announcements, see attendance, form responses and conflict requests, and edit the Family Tree. The President and VP also edit or delete announcements and answers, take attendance, and launch forms and Find A Time polls. The President, VP and Music Director answer questions and approve or deny conflicts. Only the President changes this list and runs elections.</p>`+
    `<div style="overflow-x:auto"><table><thead><tr><th>Member</th><th>Title</th></tr></thead><tbody>${al.map((a,i)=>`<tr><td style="overflow-wrap:anywhere">${esc(a.name)}<div class="small mut">${esc(a.email)}</div></td><td><select name="t${i}" aria-label="Title for ${esc(a.name)}" style="padding:8px;border-radius:8px;background:var(--bg);border:1px solid var(--line);min-width:128px;max-width:100%">${[['','Member'],...TITLES.map(t=>[t,t])].map(([k,l])=>`<option value="${esc(k)}" ${(a.title||'')===k?'selected':''}>${esc(l)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`,
   {wide:true,onSubmit:async fd=>{

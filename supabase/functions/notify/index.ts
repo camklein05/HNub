@@ -45,16 +45,18 @@ const addDay = (d: string, n: number) => { const t = new Date(d + "T12:00:00Z");
 const isReh = (e: { type?: string; title?: string }) => e.type === "rehearsal" || /rehearsal/i.test(e.title || "");
 // members expected at an event: everyone except people with an approved "can't make it"
 async function expected(eventId: string) {
-  const ids = await memberIds();
+  const ids = await memberIds(["active"]);
   const { data: out } = await db.from("conflicts").select("user_id").eq("event_id", eventId).eq("kind", "absent").eq("status", "approved");
   const skip = new Set((out || []).map(c => c.user_id));
   return ids.filter(i => !skip.has(i));
 }
 
-// ids of everyone currently on the members list (removed members are left out)
-async function memberIds() {
-  const { data: al } = await db.from("allowed").select("email");
-  const emails = (al || []).map(a => a.email);
+// ids of people on the members list (removed members are left out).
+// Statuses: active, abroad, inactive, alumni. By default everyone except alumni.
+const CURRENT = ["active", "abroad", "inactive"];
+async function memberIds(statuses: string[] = CURRENT) {
+  const { data: al } = await db.from("allowed").select("*");
+  const emails = (al || []).filter(a => statuses.includes(a.status || "active")).map(a => a.email);
   if (!emails.length) return [];
   const { data: pr } = await db.from("profiles").select("id").in("email", emails);
   return (pr || []).map(p => p.id as string);
@@ -109,7 +111,7 @@ async function funPick() {
   const day = chicagoDay();
   const got = await db.from("fun_days").select("*").eq("day", day).maybeSingle();
   if (got.data) return got.data;
-  const ids = new Set(await memberIds());
+  const ids = new Set(await memberIds(["active"]));
   const pr = ((await db.from("profiles").select("id, name")).data || []).filter(p => ids.has(p.id));
   if (!pr.length) return null;
   const { data: recent } = await db.from("fun_days").select("user_id, tpl").order("day", { ascending: false }).limit(Math.max(10, pr.length));
@@ -174,7 +176,7 @@ Deno.serve(async req => {
       if (hour !== 9 && !body.force) return json({ skipped: "not 9 AM in Nashville" });
       await funPick();
       if (!(await once("fun_daily:" + chicagoDay()))) return json({ skipped: true });
-      return json({ sent: await sendTo("all", { title: "Today's Fun Wheel is ready", body: "Who's it going to land on? Open HNub to spin.", url: "#fun", tag: "fun" }) });
+      return json({ sent: await sendTo(await memberIds(["active"]), { title: "Today's Fun Wheel is ready", body: "Who's it going to land on? Open HNub to spin.", url: "#fun", tag: "fun" }) });
     }
 
     // who is calling? must be a signed-in member
@@ -198,7 +200,8 @@ Deno.serve(async req => {
       const md = today.slice(5);
       if (!(await once("birthdays:" + today))) return json({ skipped: true });
       const { data: pr } = await db.from("profiles").select("id, name, birthday");
-      const bday = (pr || []).filter(p => p.birthday === md);
+      const cur = new Set(await memberIds());
+      const bday = (pr || []).filter(p => p.birthday === md && cur.has(p.id));
       for (const p of bday) {
         await sendTo([p.id], { title: `Happy birthday, ${first(p.name)}!`, body: "The whole group is celebrating you today. Open HNub for a surprise.", url: "#home", tag: "bday-me" });
         await sendTo("all", { title: `It's ${first(p.name)}'s birthday!`, body: `Wish ${p.name || "them"} a happy birthday today.`, url: "#home", tag: "bday-" + p.id }, p.id);
@@ -218,11 +221,12 @@ Deno.serve(async req => {
     if (!(await once(key))) return json({ skipped: true });
 
     let sent = 0;
-    if (kind === "announcement") sent = await sendTo("all", { title: "New announcement", body: r.title, url: "#home", tag: "ann-" + id }, me.id);
+    const EVERYONE = [...CURRENT, "alumni"];
+    if (kind === "announcement") sent = await sendTo(r.alumni ? await memberIds(EVERYONE) : "all", { title: "New announcement", body: r.title, url: "#home", tag: "ann-" + id }, me.id);
     if (kind === "form") sent = await sendTo("all", { title: `New form: ${r.title}`, body: r.due ? `Due ${fmtDay(r.due)}. Tap to fill it out.` : "Tap to fill it out.", url: "#forms" }, me.id);
     if (kind === "poll") sent = await sendTo("all", { title: `Find A Time: ${r.title}`, body: "Add your availability.", url: "#poll-" + id }, me.id);
     if (kind === "election") sent = await sendTo("all", { title: `Election: ${r.position}`, body: r.mode === "interest" ? "Sign up if you're interested." : "Video submissions are open.", url: "#elections" }, me.id);
-    if (kind === "event") sent = await sendTo("all", { title: `New event: ${r.title}`, body: `${fmtDay(r.date)}${r.loc ? " · " + r.loc : ""}`, url: "#home" }, me.id);
+    if (kind === "event") sent = await sendTo(["gig", "social"].includes(r.type) ? await memberIds(EVERYONE) : "all", { title: `New event: ${r.title}`, body: `${fmtDay(r.date)}${r.loc ? " · " + r.loc : ""}`, url: "#home" }, me.id);
     if (kind === "room") sent = await sendTo(await expected(id), { title: `${titleCase(r.title)} is in ${r.loc}`, body: `${fmtDay(r.date)}${r.start_t ? " at " + fmtT(r.start_t) : ""}`, url: "#home", tag: "room-" + id }, me.id);
     if (kind === "conflict_request") {
       const { data: who } = await db.from("profiles").select("name").eq("id", r.user_id).maybeSingle();
