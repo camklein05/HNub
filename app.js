@@ -243,7 +243,7 @@ function drawSongs(){
 function vPeople(){
   const lead=uid=>uid===S.settings.president?'President':uid===S.settings.vp?'Vice President':'';
   return head('People',`<button class="ghost" data-act="editMe">Edit my profile</button><button class="ghost" data-act="signout">Sign out</button>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up</p>
-  ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(m=>`<div class="person"><b>${esc(nm(m.id))}</b>${lead(m.id)||m.role?`<div class="small" style="color:var(--cy)">${esc([lead(m.id),m.role].filter(Boolean).join(' · '))}</div>`:''}<div class="small mut">${esc(m.email||'')}</div>${m.phone?`<div class="small mut">${esc(m.phone)}</div>`:''}</div>`).join('')}</div>`:empty('Nobody has signed up yet.')}`;
+  ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(m=>`<div class="person"><b>${esc(nm(m.id))}</b>${lead(m.id)||m.role?`<div class="small" style="color:var(--cy)">${esc([...new Set([lead(m.id),m.role].filter(Boolean).map(x=>x.trim()))].join(' · '))}</div>`:''}<div class="small mut">${esc(m.email||'')}</div>${m.phone?`<div class="small mut">${esc(m.phone)}</div>`:''}</div>`).join('')}</div>`:empty('Nobody has signed up yet.')}`;
 }
 function vTree(){
   const ids=new Set(S.tree.map(n=>n.id)),kids={};
