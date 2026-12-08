@@ -21,9 +21,10 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 // VAPID keys are created on first use and kept in a locked table (never sent to the app).
 async function vapid() {
   let { data } = await db.from("push_config").select("public_key, private_key").eq("id", 1).maybeSingle();
-  if (!data) {
+  if (!data || !data.public_key) {
     const k = webpush.generateVAPIDKeys();
-    await db.from("push_config").upsert({ id: 1, public_key: k.publicKey, private_key: k.privateKey }, { onConflict: "id", ignoreDuplicates: true });
+    if (!data) await db.from("push_config").insert({ id: 1, public_key: k.publicKey, private_key: k.privateKey });
+    else await db.from("push_config").update({ public_key: k.publicKey, private_key: k.privateKey }).eq("id", 1).eq("public_key", "");
     ({ data } = await db.from("push_config").select("public_key, private_key").eq("id", 1).single());
   }
   return data!;
@@ -57,6 +58,47 @@ async function once(key: string) { // true the first time a key is seen
   return !error;
 }
 
+// ---------- Fun Wheel ----------
+const TASKS = [
+  "Text the GC a genuine, specific compliment about {other}.",
+  "Secretly film yourself complimenting a stranger on campus and send it to the GC.",
+  "Send the GC 10 seconds of you singing the song that's been stuck in your head.",
+  "Hype up {other} in the GC with three things you love about them.",
+  "Send the GC your favorite photo of you and {other}.",
+  "Write {other} a handwritten note and leave it somewhere they'll find it.",
+  "Bring {other} a snack or a coffee before the next rehearsal.",
+  "Share your favorite HN memory in the GC.",
+  "Post an HN throwback photo in the GC.",
+  "Send the GC a song you think everyone needs to hear, and say why.",
+  "Compliment {other}'s singing in the GC. Be specific!",
+  "Send the GC a 10-second video of your best riff.",
+  "Leave a kind sticky note somewhere on campus and send a pic to the GC.",
+  "Send the GC a selfie with something that made you smile today.",
+  "Send {other} a voice memo of you singing them a made-up song about how great they are.",
+  "Tell the GC one thing {other} does that makes HN better.",
+];
+const chicagoDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+async function funPick() {
+  const day = chicagoDay();
+  const got = await db.from("fun_days").select("*").eq("day", day).maybeSingle();
+  if (got.data) return got.data;
+  const { data: pr } = await db.from("profiles").select("id, name");
+  if (!pr || !pr.length) return null;
+  const { data: recent } = await db.from("fun_days").select("user_id, tpl").order("day", { ascending: false }).limit(Math.max(10, pr.length));
+  const skipPeople = new Set((recent || []).slice(0, Math.max(0, Math.floor(pr.length * 0.7))).map(r => r.user_id));
+  let pool = pr.filter(p => !skipPeople.has(p.id)); if (!pool.length) pool = pr;
+  const who = pool[Math.floor(Math.random() * pool.length)];
+  const others = pr.filter(p => p.id !== who.id);
+  const other = others.length ? others[Math.floor(Math.random() * others.length)] : null;
+  const skipTasks = new Set((recent || []).slice(0, 8).map(r => r.tpl));
+  let tasks = TASKS.map((t, i) => ({ t, i })).filter(x => other || !x.t.includes("{other}"));
+  const fresh = tasks.filter(x => !skipTasks.has(x.i)); if (fresh.length) tasks = fresh;
+  const pick = tasks[Math.floor(Math.random() * tasks.length)];
+  const task = pick.t.replace("{other}", other?.name || "someone in HN");
+  await db.from("fun_days").upsert({ day, user_id: who.id, other_id: other?.id || null, task, tpl: pick.i }, { onConflict: "day", ignoreDuplicates: true });
+  return (await db.from("fun_days").select("*").eq("day", day).single()).data;
+}
+
 async function idsWithTitles(titles: string[]) {
   const { data: al } = await db.from("allowed").select("email").in("title", titles);
   const emails = (al || []).map(a => a.email);
@@ -72,6 +114,17 @@ Deno.serve(async req => {
     const { kind, id } = body as { kind?: string; id?: string };
     if (kind === "key") return json({ publicKey: (await vapid()).public_key });
 
+    // daily 9 AM Fun Wheel reminder, sent by the database's scheduler
+    if (kind === "fun_daily") {
+      const { data: cfg } = await db.from("push_config").select("cron_secret").eq("id", 1).maybeSingle();
+      if (!cfg?.cron_secret || req.headers.get("x-cron-secret") !== cfg.cron_secret) return json({ error: "forbidden" }, 403);
+      const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hour12: false }));
+      if (hour !== 9 && !body.force) return json({ skipped: "not 9 AM in Nashville" });
+      await funPick();
+      if (!(await once("fun_daily:" + chicagoDay()))) return json({ skipped: true });
+      return json({ sent: await sendTo("all", { title: "Today's Fun Wheel is ready", body: "Who's it going to land on? Open HNub to spin.", url: "#fun", tag: "fun" }) });
+    }
+
     // who is calling? must be a signed-in member
     const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     const { data: u } = await db.auth.getUser(jwt);
@@ -79,6 +132,8 @@ Deno.serve(async req => {
     if (!me) return json({ error: "not signed in" }, 401);
     const { data: member } = await db.from("allowed").select("email").eq("email", (me.email || "").toLowerCase()).maybeSingle();
     if (!member) return json({ error: "not a member" }, 403);
+
+    if (kind === "fun_pick") return json({ fun: await funPick() });
 
     if (kind === "test") {
       const n = await sendTo([me.id], { title: "HNub notifications are on", body: "You'll hear about announcements, forms, polls, elections, conflicts and birthdays.", url: "#profile", tag: "test" });

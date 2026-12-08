@@ -42,7 +42,7 @@ function upcoming(){return S.events.filter(e=>e.date>=today()).sort((a,b)=>(a.da
 function counts(eid){const c={yes:0,maybe:0,no:0};for(const r of S.rsvps){const v=(r.e||{})[eid];if(v)c[v]++}return c}
 
 /* ---------- data ---------- */
-const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses'];
+const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses','fun_days'];
 async function run(p){const {error}=await p;if(error)throw error}
 async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='profiles')checkBirthdays();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
 async function W(t,p){await run(p);await load(t)}
@@ -73,7 +73,7 @@ function derive(){
 }
 
 /* ---------- render ---------- */
-let rq=0;function sched(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!painting)render()})}
+let rq=0;function sched(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!painting&&!spinning)render()})}
 let curProfile=null,bdayPreview=false;
 function route(){let h=location.hash.slice(1)||'home';if(h==='birthday-preview'){bdayPreview=true;history.replaceState(null,'','#home');h='home';setTimeout(()=>confetti(220),300)}if(h==='profile'){curProfile=me;return'profile'}if(h.startsWith('profile-')){curProfile=h.slice(8);return'profile'}if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
 function render(){
@@ -90,7 +90,9 @@ function render(){
   const on=document.querySelector('#tabs a.on'),tb=$('#tabs');if(on&&tb.scrollWidth>tb.clientWidth&&(on.offsetLeft<tb.scrollLeft||on.offsetLeft+on.offsetWidth>tb.scrollLeft+tb.clientWidth))tb.scrollLeft=on.offsetLeft-16;
   drawHero(r==='home');
   if(r==='attendance'&&!admin){if(R.allowed){location.replace('#home');return}$('#view').innerHTML='<p class="mut">Loading…</p>';return}
-  const v={conflicts:vConf,profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
+  if(funLocked()&&r!=='fun'){location.replace('#fun');return}
+  document.body.classList.toggle('gated',funLocked());
+  const v={fun:vFun,conflicts:vConf,profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
   let top=status?`<div class="note">${esc(status)}</div>`:'';
   const mp=prof(me);if(r==='home'&&mp.id&&!mp.avatar&&!mp.nickname&&!mp.hometown)top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Add a profile picture and a few fun facts so the group can get to know you.</span><button class="btn" data-act="editMe">Set up my profile</button></div>`;
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
@@ -276,6 +278,62 @@ function notifCard(){
     unsupported:['Not available here','This browser can\'t receive notifications. Try Chrome on Android or a computer, or HNub from your iPhone Home Screen.',''],
     unknown:['Checking…','','']}[pushState]||['','',''];
   return `<section class="card notif"><div class="row"><div style="flex:1;min-width:220px"><div class="small mut">Notifications</div><b class="ns ns-${pushState}">${st[0]}</b><p class="small mut" style="margin:6px 0 0">${st[1]}</p></div><div class="row">${st[2]}</div></div></section>`;
+}
+/* ---------- Fun Wheel ---------- */
+const funKey=()=>'hnub-fun-'+today();
+let funSeenMem='',funLoading=false,funErr='',spinning=false;
+const funSeen=()=>{if(funSeenMem===today())return true;try{return localStorage.getItem(funKey())==='1'}catch(e){return false}};
+const markFunSeen=()=>{funSeenMem=today();try{localStorage.setItem(funKey(),'1')}catch(e){}};
+const funToday=()=>(R.fun_days||[]).find(f=>f.day===today());
+const funLocked=()=>!!(me&&R.profiles&&R.allowed?.length&&!funSeen()&&!funErr);
+async function ensureFun(){
+  if(funToday()||funLoading)return;funLoading=true;
+  try{const {data,error}=await sb.functions.invoke('notify',{body:{kind:'fun_pick'}});if(error||!data?.fun)throw error||new Error('no pick');await load('fun_days')}
+  catch(e){funErr="Today's wheel couldn't load. You can still use HNub.";}
+  funLoading=false;sched();
+}
+const WCOL=['#2be4ee','#ff3fc8','#1a1a1f','#f4f4f5','#7c5cff','#ffcf33'];
+function wheelSVG(people){
+  const n=people.length,R0=150,c=160,parts=[];
+  people.forEach((p,i)=>{const a0=(i/n)*2*Math.PI-Math.PI/2,a1=((i+1)/n)*2*Math.PI-Math.PI/2,big=a1-a0>Math.PI?1:0;
+    const x0=c+R0*Math.cos(a0),y0=c+R0*Math.sin(a0),x1=c+R0*Math.cos(a1),y1=c+R0*Math.sin(a1);
+    const col=n%WCOL.length===1&&i===n-1?WCOL[2]:WCOL[i%WCOL.length],dark=['#2be4ee','#f4f4f5','#ffcf33'].includes(col);
+    const mid=(a0+a1)/2,tx=c+R0*.62*Math.cos(mid),ty=c+R0*.62*Math.sin(mid),deg=mid*180/Math.PI;
+    const label=(names[p.id]||'?').split(' ')[0];
+    parts.push(`<path d="M${c} ${c}L${x0.toFixed(2)} ${y0.toFixed(2)}A${R0} ${R0} 0 ${big} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}Z" fill="${col}" stroke="#09090b" stroke-width="2"/>`+
+      `<text x="${tx.toFixed(2)}" y="${ty.toFixed(2)}" transform="rotate(${(deg>90||deg<-90?deg+180:deg).toFixed(1)} ${tx.toFixed(2)} ${ty.toFixed(2)})" fill="${dark?'#09090b':'#f4f4f5'}" font-size="${n>14?10:n>9?12:14}" font-weight="700" text-anchor="middle" dominant-baseline="middle" font-family="Inter Tight,Inter,sans-serif">${esc(label.slice(0,12))}</text>`)});
+  return `<svg viewBox="0 0 320 320" class="wsvg" aria-hidden="true"><g id="wrot" style="transform-origin:160px 160px">${parts.join('')}</g><circle cx="160" cy="160" r="26" fill="#09090b" stroke="#f4f4f5" stroke-width="3"/><text x="160" y="161" fill="#f4f4f5" font-size="13" font-weight="800" text-anchor="middle" dominant-baseline="middle" font-family="Inter Tight,sans-serif">HN</text></svg>`;
+}
+function vFun(){
+  ensureFun();
+  const f=funToday(),people=[...(R.profiles||[])].sort((a,b)=>a.id.localeCompare(b.id));
+  const seen=funSeen(),idx=f?people.findIndex(p=>p.id===f.user_id):-1;
+  const intro=funLocked()?`<div class="note" style="border-left-color:var(--cy)"><span style="flex:1"><b>Daily Fun Wheel.</b> Spin today's wheel to unlock HNub.</span></div>`:'';
+  const hist=(R.fun_days||[]).filter(d=>d.day<today()).sort((a,b)=>b.day.localeCompare(a.day)).slice(0,7);
+  const result=f&&seen&&!spinning?funResult(f):'';
+  return head('Fun')+intro+`<div class="funwrap"><div class="wheel"><div class="pin" aria-hidden="true"></div>${people.length?wheelSVG(people):''}</div>
+   <div class="funside">${funErr?`<div class="note">${esc(funErr)}</div>`:!f?`<p class="mut">Getting today's wheel ready…</p>`:''}
+   ${f&&!seen?`<p class="whoq" style="margin:0 0 14px;font-size:17px">Who has to do today's task?</p><button class="btn big" data-act="spin" ${spinning?'disabled':''}>${spinning?'Spinning…':'Spin the wheel'}</button>`:''}
+   <div id="funres">${result}</div></div></div>
+   ${hist.length?`<section><h2 style="margin-bottom:10px">Earlier this week</h2>${hist.map(d=>`<div class="card row" style="flex-wrap:nowrap">${avatar(d.user_id)}<div style="flex:1"><div class="small mut">${esc(fmtDay(d.day))}</div><b>${esc(nm(d.user_id))}</b><div class="small" style="color:#d4d4d8">${esc(d.task)}</div></div></div>`).join('')}</section>`:''}
+`;
+}
+function funResult(f){
+  const mine=f.user_id===me;
+  return `<div class="funres ${mine?'me':''}">${avatar(f.user_id,'lg')}<div class="small" style="letter-spacing:.06em;font-weight:700;color:var(--warn);margin-top:10px">${mine?"IT'S YOU!":"TODAY'S PICK"}</div>
+   <h2>${esc(nm(f.user_id))}</h2>${nick(f.user_id)}<p class="task">${esc(f.task)}</p>
+   ${funLocked()||document.body.classList.contains('gated')?`<button class="btn" data-act="funDone">Continue to HNub</button>`:`<button class="ghost small" data-act="spin">Watch it spin again</button>`}</div>`;
+}
+function spinWheel(){
+  const f=funToday();if(!f||spinning)return;
+  const people=[...(R.profiles||[])].sort((a,b)=>a.id.localeCompare(b.id)),n=people.length,idx=people.findIndex(p=>p.id===f.user_id);if(idx<0||!n)return;
+  spinning=true;render();
+  const g=$('#wrot');if(!g){spinning=false;return}
+  const center=(idx+.5)/n*360,jitter=(Math.random()-.5)*(360/n)*.6,target=360*7-center+jitter;
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  g.style.transition='none';g.style.transform='rotate(0deg)';void g.getBoundingClientRect();
+  g.style.transition=reduce?'none':'transform 5.2s cubic-bezier(.12,.68,.08,1)';g.style.transform=`rotate(${target}deg)`;
+  setTimeout(()=>{spinning=false;markFunSeen();$('#funres')&&($('#funres').innerHTML=funResult(f));const btn=$('[data-act=spin].big');btn&&btn.remove();$('.whoq')?.remove();confetti(120)},reduce?50:5400);
 }
 /* ---------- birthdays ---------- */
 const todayMD=()=>{const d=new Date();return `${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
@@ -926,6 +984,8 @@ document.addEventListener('click',async e=>{
   if(a==='play')return playTrack(id,b.dataset.p);
   if(a==='addConf')return confSheet();
   if(a==='confetti')return confetti(160);
+  if(a==='spin')return spinWheel();
+  if(a==='funDone'){markFunSeen();document.body.classList.remove('gated');location.hash='home';return}
   if(a==='pushOn')return pushOn(b);
   if(a==='pushOff')return pushOff(b);
   if(a==='pushTest'){notify('test');toast('Test sent. It should arrive in a few seconds.');return}

@@ -69,7 +69,7 @@ main{padding:clamp(16px,3vw,36px) max(4vw,14px) 90px;max-width:1200px;width:100%
 <nav class="side" aria-label="Sections">
  <div class="brand"><img class="mark" src="hn-mark.png" alt="HN"><img class="wm" src="wordmark.png" alt="Harmonic Notion"><span class="sp"></span><a class="link small mobonly" href="#profile">Profile</a></div>
  <div class="navl" id="tabs">
-  <a href="#home">Home</a><a href="#music">Music</a><a href="#people">People</a><a href="#forms">Forms</a><a href="#elections">Elections</a><a href="#when">Find A Time</a><a href="#faq">Questions?</a><a href="#conflicts">Conflicts</a><a href="#tree">Family Tree</a><a href="#attendance" hidden>Attendance</a>
+  <a href="#home">Home</a><a href="#fun">Fun</a><a href="#music">Music</a><a href="#people">People</a><a href="#forms">Forms</a><a href="#elections">Elections</a><a href="#when">Find A Time</a><a href="#faq">Questions?</a><a href="#conflicts">Conflicts</a><a href="#tree">Family Tree</a><a href="#attendance" hidden>Attendance</a>
  </div>
  <div class="sidefoot"><button class="ghost small" data-act="settings" id="setbtn" hidden>Officers &amp; leadership</button><a class="link small" href="#profile" id="proflink" style="display:block;padding:4px 2px;min-height:0">Profile</a><button class="link small" data-act="signout" style="display:block;padding:4px 2px;min-height:0">Sign out</button><p class="small mut" style="margin:6px 0 0">HNub · Harmonic Notion</p></div>
 </nav>
@@ -318,6 +318,16 @@ fieldset.fq{border:0;padding:0;margin:14px 0 0}fieldset.fq legend{font-weight:50
 .bday.me{padding:22px;background:linear-gradient(110deg,rgba(43,228,238,.28),rgba(255,63,200,.3));border-color:var(--mg)}.bday.me h2{font-size:clamp(24px,3.4vw,34px);text-shadow:-1.5px 0 var(--cy),1.5px 0 var(--mg)}
 .bdc{background:none;border:0;padding:0;cursor:pointer;border-radius:50%}.bday a{text-decoration:none;color:inherit}
 .notif{border-left:3px solid var(--cy)}.notif .ns{display:block;font-size:17px;margin-top:2px}.ns-on{color:var(--cy)}.ns-denied{color:var(--bad)}.ns-ios-install{color:var(--warn)}
+.funwrap{display:grid;gap:28px;align-items:center;margin-bottom:28px}@media(min-width:860px){.funwrap{grid-template-columns:minmax(0,420px) minmax(0,1fr)}}
+.wheel{position:relative;width:min(100%,420px);aspect-ratio:1;margin:0 auto}.wheel .wsvg{width:100%;height:100%;filter:drop-shadow(0 14px 30px rgba(0,0,0,.6))}
+.wheel .wsvg{border-radius:50%;box-shadow:-4px 0 0 var(--cy),4px 0 0 var(--mg)}
+.pin{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-top:30px solid var(--ink);z-index:2;filter:drop-shadow(0 3px 4px rgba(0,0,0,.6))}
+.btn.big{font-size:18px;padding:14px 28px;min-height:54px}
+.funres{text-align:center;background:var(--s1);border:1px solid var(--line);border-radius:20px;padding:22px;animation:pop .5s ease}.funres .av{margin:0 auto}
+.funres h2{font-size:26px;margin:4px 0 6px}.funres .task{font-size:18px;line-height:1.4;margin:14px auto 18px;max-width:440px}
+.funres.me{border-color:var(--mg);background:linear-gradient(110deg,rgba(43,228,238,.14),rgba(255,63,200,.16))}
+@keyframes pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}
+body.gated nav.side .navl a:not([href="#fun"]),body.gated .sidefoot,body.gated .brand .mobonly{opacity:.3;pointer-events:none}
 .trow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.trow b{width:120px;font-weight:600;font-size:14px}.trow .tname{flex:1;min-width:120px;overflow-wrap:anywhere}
 .follow{position:sticky;top:0;z-index:1;background:var(--s1);margin:0 0 10px;padding:4px 0 8px;align-items:center}
 body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh - 124px)}body.playing .pdfv{height:calc(100vh - 330px);min-height:260px}
@@ -330,9 +340,9 @@ body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh -
 <div id="gtip" hidden role="tooltip"></div>
 <div id="drop" hidden><div><b>Drop to add photos</b><span>Photos or whole folders. They all go into the slideshow.</span></div></div>
 <input type="file" id="pf" accept="image/*" multiple hidden>
-<script src="config.js?v=1796709166"></script>
+<script src="config.js?v=1796709790"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script type="module" src="https://cdn.jsdelivr.net/npm/emoji-picker-element@1.29.1/index.js"></script>
-<script src="app.js?v=1796709166"></script>
+<script src="app.js?v=1796709790"></script>
 </body>
 </html>
