@@ -85,6 +85,7 @@ function render(){
   const r=route();
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(r==='poll'?'when':r==='profile'&&curProfile!==me?'people':r)));
   $('#setbtn').hidden=!isPrez;
+  document.querySelectorAll('a[href="#profile"]:not(#tabs a)').forEach(x=>x.classList.toggle('on',r==='profile'&&curProfile===me));
   const attTab=document.querySelector('#tabs a[href="#attendance"]');if(attTab)attTab.hidden=!admin;
   const on=document.querySelector('#tabs a.on'),tb=$('#tabs');if(on&&tb.scrollWidth>tb.clientWidth&&(on.offsetLeft<tb.scrollLeft||on.offsetLeft+on.offsetWidth>tb.scrollLeft+tb.clientWidth))tb.scrollLeft=on.offsetLeft-16;
   drawHero(r==='home');
