@@ -171,19 +171,45 @@ async function shrink(f){
     const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.82));if(!b)throw new Error('encode');return b}
   catch(e){if(/jpeg|png|webp|gif/.test(f.type)&&f.size<8e6)return f;throw e}
 }
+let uploading=false;
 async function uploadPhotos(files){
-  const list=[...files].filter(f=>f.type.startsWith('image/')||/\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));let ok=0,fail=0;
-  for(let i=0;i<list.length;i++){toast(`Uploading photo ${i+1} of ${list.length}…`,0);
-    try{const b=await shrink(list[i]);const ext={'image/png':'png','image/webp':'webp','image/gif':'gif'}[b.type]||'jpg';const path=`${me}/${uuid()}.${ext}`;
-      await run(sb.storage.from('photos').upload(path,b,{contentType:b.type||'image/jpeg'}));await run(sb.from('photos').insert({path,by:me}));ok++}
-    catch(e){fail++;console.warn(e)}}
+  if(!me)return;
+  if(uploading){toast('Still uploading the last batch. Add more when it finishes.');return}
+  const list=[...files].filter(f=>f.type.startsWith('image/')||/\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));
+  if(!list.length){toast('No photos found in that selection.');return}
+  uploading=true;let ok=0,fail=0,next=0;
+  const show=()=>toast(`Uploading photos… ${ok+fail} of ${list.length} done`,0);show();
+  const one=async f=>{
+    const b=await shrink(f);const ext={'image/png':'png','image/webp':'webp','image/gif':'gif'}[b.type]||'jpg';const path=`${me}/${uuid()}.${ext}`;
+    await run(sb.storage.from('photos').upload(path,b,{contentType:b.type||'image/jpeg'}));await run(sb.from('photos').insert({path,by:me}));
+  };
+  const worker=async()=>{while(next<list.length){const f=list[next++];try{await one(f);ok++}catch(e){fail++;console.warn(e)}show();if((ok+fail)%12===0)load('photos')}};
+  try{await Promise.all(Array.from({length:Math.min(4,list.length)},worker))}finally{uploading=false}
   await load('photos');
-  toast(fail?`${ok} added · ${fail} couldn't be uploaded (try JPEG or PNG)`:`${ok} photo${ok===1?'':'s'} added ✓`);
+  toast(fail?`${ok} added · ${fail} couldn't be uploaded (try JPEG or PNG)`:`${ok} photo${ok===1?'':'s'} added ✓`,6000);
 }
+async function filesFromDrop(dt){
+  const entries=[...(dt.items||[])].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
+  if(!entries.length)return [...(dt.files||[])];
+  const out=[];
+  const walk=async en=>{
+    if(en.isFile){try{out.push(await new Promise((r,j)=>en.file(r,j)))}catch(e){}}
+    else if(en.isDirectory){const rd=en.createReader();let batch;do{batch=await new Promise((r,j)=>rd.readEntries(r,j));for(const b of batch)await walk(b)}while(batch.length)}
+  };
+  for(const en of entries)await walk(en);
+  return out;
+}
+let dragDepth=0;
+const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files');
+document.addEventListener('dragenter',e=>{if(!me||!hasFiles(e))return;e.preventDefault();dragDepth++;$('#drop').hidden=false});
+document.addEventListener('dragover',e=>{if(!me||!hasFiles(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy'});
+document.addEventListener('dragleave',e=>{if(!me||!hasFiles(e))return;if(--dragDepth<=0){dragDepth=0;$('#drop').hidden=true}});
+document.addEventListener('drop',async e=>{if(!me||!hasFiles(e))return;e.preventDefault();dragDepth=0;$('#drop').hidden=true;
+  toast('Reading photos…',0);const files=await filesFromDrop(e.dataTransfer);uploadPhotos(files)});
 $('#pf').onchange=e=>{const f=e.target.files;if(f&&f.length)uploadPhotos(f);e.target.value=''};
 function vPhotos(){
   const ps=[...S.photos].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
-  return head('Photos',`<button class="btn" data-act="upload">+ Add photos</button>`)+`<p class="mut" style="margin:-4px 0 16px">${ps.length} photo${ps.length===1?'':'s'} · every photo here rotates through the Home slideshow. Select as many as you like at once.</p>`+
+  return head('Photos',`<button class="btn" data-act="upload">+ Add photos</button>`)+`<p class="mut" style="margin:-4px 0 16px">${ps.length} photo${ps.length===1?'':'s'} · every photo here rotates through the Home slideshow.</p><div class="dz" data-act="upload" role="button" tabindex="0"><b>Tap to choose photos</b><span>Select as many as you want at once. On a computer, you can also drag photos or a whole folder anywhere onto this page.</span></div>`+
   (ps.length?`<div class="pgrid">${ps.map(p=>`<button data-act="photo" data-id="${esc(p.id)}" aria-label="Open photo">${purl[p.path]?`<img loading="lazy" src="${esc(purl[p.path])}" alt="">`:''}</button>`).join('')}</div>`:empty('No photos yet. Add the group chat pics here.'));
 }
 function photoSheet(p){
@@ -481,7 +507,7 @@ document.addEventListener('click',async e=>{
     addPoll:()=>pollSheet(),editPoll:()=>pollSheet(find('polls')),editMe:()=>meSheet(),settings:()=>setSheet(),
     addNode:()=>nodeSheet(),editNode:()=>nodeSheet(find('tree')),ask:()=>askSheet(),addFaq:()=>faqSheet(),editFaq:()=>faqSheet(find('faq')),answer:()=>faqSheet(find('ask'),true)})[a]?.();
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sh').hidden)closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sh').hidden)closeSheet();if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('dz')){e.preventDefault();$('#pf').click()}});
 document.addEventListener('input',e=>{if(e.target.id==='songq'){songQ=e.target.value;drawSongs()}if(e.target.id==='faqq'){faqQ=e.target.value;drawFaq()}});
 
 let paint=null;
