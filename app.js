@@ -42,7 +42,7 @@ function upcoming(){return S.events.filter(e=>e.date>=today()).sort((a,b)=>(a.da
 function counts(eid){const c={yes:0,maybe:0,no:0};for(const r of S.rsvps){const v=(r.e||{})[eid];if(v)c[v]++}return c}
 
 /* ---------- data ---------- */
-const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts'];
+const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses'];
 async function run(p){const {error}=await p;if(error)throw error}
 async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
 async function W(t,p){await run(p);await load(t)}
@@ -68,7 +68,7 @@ function derive(){
   S.polls=(R.polls||[]).map(p=>({...p,fromH:p.from_h,toH:p.to_h,at:p.created_at}));
   S.avail=groupBy(R.availability,'p',r=>({k:r.poll_id,v:r.slots||[]}));
   S.faq=R.faq||[];S.ask=(R.questions||[]).map(q=>({...q,at:q.created_at}));
-  S.conf=R.conflicts||[];
+  S.conf=R.conflicts||[];S.anon=R.anon_responses||[];
   S.photos=(R.photos||[]).map(p=>({...p,at:p.created_at}));S.tree=R.tree||[];
 }
 
@@ -458,9 +458,9 @@ async function decideConf(id,status){const c=S.conf.find(x=>x.id===id);if(!c)ret
 function vForms(){
   const fs=[...S.forms].sort((a,b)=>String(a.due||'9').localeCompare(String(b.due||'9')));
   return head('Forms & to-dos',addBtn('addForm','New form',canLead()))+
-  (fs.length?fs.map(f=>{const r=myResp(f.id),n=S.responses.filter(d=>(d.f||{})[f.id]).length;return `<article class="card"><div class="row"><div><h3>${esc(f.title)}</h3>
+  (fs.length?fs.map(f=>{const r=myResp(f.id),n=S.responses.filter(d=>(d.f||{})[f.id]).length;return `<article class="card"><div class="row"><div>${f.anon?'<span class="tag anon">Anonymous</span>':''}<h3>${esc(f.title)}</h3>
   <div class="small">${r?'<span class="done">Done ✓</span>':f.closed?'<span class="mut">Closed</span>':f.due?`<span class="${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</span>`:'<span class="mut">To do</span>'}</div></div><span class="sp"></span>
-  ${!f.closed?`<button class="${r?'ghost':'btn'}" data-act="fill" data-id="${esc(f.id)}">${r?'Edit answers':'Fill out'}</button>`:''}</div>
+  ${!f.closed&&!(f.anon&&r)?`<button class="${r?'ghost':'btn'}" data-act="fill" data-id="${esc(f.id)}">${r?'Edit answers':'Fill out'}</button>`:''}</div>
   ${f.desc?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(f.desc)}</p>`:''}
   ${admin||canLead()?`<div class="row">${admin?`<button class="link" data-act="resp" data-id="${esc(f.id)}">Responses (${n}/${S.members.length})</button>`:''}${canLead()?`<button class="link" data-act="editForm" data-id="${esc(f.id)}">Edit</button>`:''}</div>`:''}</article>`}).join(''):empty('No forms right now.'));
 }
@@ -488,7 +488,7 @@ function drawFaq(){
 }
 function vWhen(){
   const ps=[...S.polls].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
-  return head('Find a time',addBtn('addPoll','Launch a poll',canLead()))+`<p class="mut" style="margin:-4px 0 16px">Everyone paints when they're free; the grid lights up where the group overlaps.${canLead()?'':' Only the President or Vice President can launch a poll.'}</p>`+
+  return head('Find A Time',addBtn('addPoll','Launch a poll',canLead()))+`<p class="mut" style="margin:-4px 0 16px">Everyone paints when they're free; the grid lights up where the group overlaps.${canLead()?'':' Only the President or Vice President can launch a poll.'}</p>`+
   (ps.length?ps.map(p=>{const n=S.avail.filter(d=>((d.p||{})[p.id]||[]).length).length;return `<a class="card row" style="text-decoration:none;color:inherit" href="#poll-${esc(p.id)}"><div><b>${esc(p.title)}</b><div class="small mut">${p.mode==='week'?'Weekly · '+esc((p.cols||[]).join(', ')):esc((p.cols||[]).length+' dates')} · ${n} responded${p.closed?' · closed':''}</div></div><span class="sp"></span><span class="${myAvail(p.id).length?'done':'due'} small">${myAvail(p.id).length?'Responded ✓':'Add your times'}</span></a>`}).join(''):empty('No polls yet.'));
 }
 const colHead=(p,c)=>p.mode==='week'?esc(c):(()=>{const x=pDate(c);return `${esc(x.toLocaleDateString([],{weekday:'short'}))}<br>${esc(x.toLocaleDateString([],{month:'numeric',day:'numeric'}))}`})();
@@ -614,6 +614,7 @@ function annSheet(a={}){
 const QTYPES=[['short','Short answer'],['long','Paragraph'],['choice','Multiple choice'],['checks','Checkboxes'],['yesno','Yes / No'],['date','Date']];
 const hasOpts=t=>t==='choice'||t==='checks';
 const normQ=q=>({id:q.id||'q'+uuid().slice(0,8),label:q.label||'',type:q.type||(q.opts?'choice':'long'),opts:q.opts||[],required:!!q.required});
+const shuffleStable=(a,seed)=>{let h=0;for(const ch of String(seed))h=(h*31+ch.charCodeAt(0))|0;return [...a].map(x=>{let k=h;for(const ch of String(x.id))k=(k*33+ch.charCodeAt(0))|0;return [k,x]}).sort((p,q)=>p[0]-q[0]).map(p=>p[1])};
 const ansText=v=>Array.isArray(v)?v.join(', '):String(v??'');
 function formSheet(f={}){
   let qs=(f.fields||[]).map(normQ);
@@ -625,12 +626,13 @@ function formSheet(f={}){
       <button type="button" class="ghost small" data-qa="up" ${k?'':'disabled'} aria-label="Move up">↑</button><button type="button" class="ghost small" data-qa="down" ${k<qs.length-1?'':'disabled'} aria-label="Move down">↓</button><button type="button" class="ghost small danger" data-qa="del">Delete</button></div></div>`;
   const draw=()=>{$('#qb').innerHTML=qs.length?qs.map(qCard).join(''):`<div class="empty small">No questions: members will just tick “I've done this.” Add questions to collect answers.</div>`};
   sheet(f.id?'Edit form':'New form',fld('Title','title',f.title,'text','required placeholder="Spring tour forms"')+area('Instructions (optional)','desc',f.desc,'style="min-height:60px"')+`<div class="two">${fld('Due date (optional)','due',f.due,'date')}<div></div></div>`+
+   (f.id&&S.responses.some(d=>(d.f||{})[f.id])?(f.anon?'<p class="help" style="margin-top:14px"><b>Anonymous</b>: this can\'t be turned off once people have responded.</p>':''):`<label class="fo" style="margin-top:14px"><input type="checkbox" name="anon" ${f.anon?'checked':''}><span><b>Anonymous responses</b><span class="small mut" style="display:block">Names aren't saved with answers. You'll still see who has submitted, but not who wrote what. People can't edit after submitting.</span></span></label>`)+
    `<p style="margin:22px 0 8px;font-weight:600">Questions</p><div id="qb"></div><button type="button" class="ghost" id="addq" style="margin-top:10px">+ Add question</button>`+chk('Closed (no more responses)','closed',f.closed),
   {wide:true,onSubmit:fd=>{
     qs=qs.map(q=>({...q,label:q.label.trim(),opts:hasOpts(q.type)?q.opts.map(o=>o.trim()).filter(Boolean):[]}));
     const bad=qs.findIndex(q=>!q.label);if(bad>=0)throw{message:`Question ${bad+1} needs some text.`};
     const few=qs.findIndex(q=>hasOpts(q.type)&&q.opts.length<2);if(few>=0)throw{message:`Question ${few+1} needs at least two options.`};
-    return W('forms',sb.from('forms').upsert({id:f.id||uuid(),title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:qs.map(q=>({id:q.id,label:q.label,type:q.type,...(hasOpts(q.type)?{opts:q.opts}:{}),required:q.required})),closed:!!fd.get('closed')}))},
+    return W('forms',sb.from('forms').upsert({id:f.id||uuid(),title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:qs.map(q=>({id:q.id,label:q.label,type:q.type,...(hasOpts(q.type)?{opts:q.opts}:{}),required:q.required})),closed:!!fd.get('closed'),anon:f.id&&S.responses.some(d=>(d.f||{})[f.id])?!!f.anon:!!fd.get('anon')}).then(r=>{if(r.error&&/anon/.test(r.error.message))r.error={message:'Anonymous forms need a quick database update first: run anon-forms.sql in Supabase.'};return r}))},
    onDelete:f.id?()=>W('forms',sb.from('forms').delete().eq('id',f.id)):null});
   draw();
   $('#addq').onclick=()=>{qs.push(normQ({type:'short'}));draw();$('#qb .qcard:last-child .qlabel').focus()};
@@ -654,8 +656,9 @@ function fillSheet(f){
     if(q.type==='long')return `<label class="f">${lab(q)}<textarea name="${q.id}" style="min-height:70px" ${q.required?'data-req':''}>${esc(ansText(v))}</textarea></label>`;
     const opts=q.type==='yesno'?['Yes','No']:q.opts,multi=q.type==='checks',sel=new Set(Array.isArray(v)?v:[v]);
     return `<fieldset class="fq" ${q.required?'data-req':''} data-q="${q.id}"><legend>${lab(q)}</legend>${opts.map(o=>`<label class="fo"><input type="${multi?'checkbox':'radio'}" name="${q.id}" value="${esc(o)}" ${sel.has(o)?'checked':''}>${esc(o)}</label>`).join('')}</fieldset>`};
-  sheet(f.title,(f.desc?`<p style="white-space:pre-wrap;margin-top:0">${esc(f.desc)}</p>`:'')+(qs.some(q=>q.required)?'<p class="small mut" style="margin:0 0 4px"><span class="req">*</span> Required</p>':'')+(qs.length?qs.map(field).join(''):chk("I've done this",'done',r.at)),
-  {submit:qs.length?'Submit':'Save',onSubmit:async(fd,form)=>{
+  if(f.anon&&r.at){sheet(f.title,`<div class="anonban"><b>ANONYMOUS FORM</b><span>You've already submitted this form. Anonymous answers can't be edited, because nothing links them to you.</span></div>`);return}
+  sheet(f.title,(f.anon?`<div class="anonban"><b>THIS FORM IS ANONYMOUS</b><span>Your name is not saved with your answers. Nobody, not even the President, can see what you wrote. Once you submit, you can't edit it.</span></div>`:'')+(f.desc?`<p style="white-space:pre-wrap;margin-top:0">${esc(f.desc)}</p>`:'')+(qs.some(q=>q.required)?'<p class="small mut" style="margin:0 0 4px"><span class="req">*</span> Required</p>':'')+(qs.length?qs.map(field).join(''):chk("I've done this",'done',r.at)),
+  {submit:f.anon?'Submit anonymously':qs.length?'Submit':'Save',onSubmit:async(fd,form)=>{
     if(!qs.length&&!fd.get('done'))return W('responses',sb.from('responses').delete().match({form_id:f.id,user_id:me}));
     const ans={};for(const q of qs)ans[q.id]=q.type==='checks'?fd.getAll(q.id).map(String):gv(fd,q.id);
     form.querySelectorAll('.missing').forEach(el=>el.classList.remove('missing'));
@@ -663,9 +666,16 @@ function fillSheet(f){
     if(miss.length){miss.forEach(q=>(form.querySelector(`[data-q="${q.id}"]`)||form.querySelector(`[name="${q.id}"]`)?.closest('label'))?.classList.add('missing'));
       const first=form.querySelector('.missing');first?.scrollIntoView({block:'center',behavior:'smooth'});
       throw{message:`Please answer the required question${miss.length>1?'s':''} (${miss.length}).`}}
+    if(f.anon){await run(sb.from('anon_responses').insert({form_id:f.id,answers:ans}));await W('responses',sb.from('responses').upsert({form_id:f.id,user_id:me,answers:{},at:new Date().toISOString().slice(0,10)+'T12:00:00Z'}));load('anon_responses');return}
     await W('responses',sb.from('responses').upsert({form_id:f.id,user_id:me,answers:ans,at:new Date().toISOString()}))}});
 }
 function respSheet(f){
+  if(f.anon){const qs=(f.fields||[]).map(normQ),rows=shuffleStable(S.anon.filter(a=>a.form_id===f.id),f.id),done=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>d.id),missing=S.members.filter(m=>!done.includes(m.id));
+    const csv=[qs.map(q=>q.label),...rows.map(r=>qs.map(q=>ansText((r.answers||{})[q.id])))].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+    sheet(`Responses: ${f.title}`,`<div class="anonban sm"><b>ANONYMOUS</b><span>Answers are shown without names, in a shuffled order.</span></div><div style="overflow-x:auto"><table><thead><tr><th>#</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}</tr></thead><tbody>${rows.map((r,i)=>`<tr><td class="mut">${i+1}</td>${qs.map(q=>`<td>${esc(ansText((r.answers||{})[q.id]))}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
+     <h3 style="margin:18px 0 6px">Submitted (${done.length})</h3><p style="margin:0" class="mut">${esc(done.map(nm).sort().join(', ')||'Nobody yet')}</p>
+     <h3 style="margin:14px 0 6px">Still waiting on (${missing.length})</h3><p style="margin:0">${esc(missing.map(m=>nm(m.id)).join(', ')||'Nobody: everyone on the roster is done!')}</p>`,{wide:true,extra:`<button type="button" class="ghost" id="cpcsv">Copy as CSV</button>`});
+    $('#cpcsv').onclick=async e=>{try{await navigator.clipboard.writeText(csv);e.target.textContent='Copied ✓'}catch(_){e.target.textContent='Copy failed'}};return}
   const qs=f.fields||[],rows=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>({uid:d.id,...d.f[f.id]})),missing=S.members.filter(m=>!rows.find(r=>r.uid===m.id));
   const csv=[['Name',...qs.map(q=>q.label),'Submitted'],...rows.map(r=>[nm(r.uid),...qs.map(q=>ansText((r.a||{})[q.id])),r.at||''])].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
   sheet(`Responses: ${f.title}`,`<div style="overflow-x:auto"><table><thead><tr><th>Name</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}${qs.length?'':'<th>Done</th>'}</tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(nm(r.uid))}</td>${qs.map(q=>`<td>${esc(ansText((r.a||{})[q.id]))}</td>`).join('')}${qs.length?'':'<td class="done">✓</td>'}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
