@@ -108,7 +108,7 @@ function authView(){
    <label class="f">New password<input name="pw" type="password" autocomplete="new-password" minlength="8" required></label>
    <button class="btn wide">Save password</button><p class="err" id="autherr" role="alert"></p></form>`;
   const t={in:['Sign in','Sign in'],up:['Create your account','Create account'],reset:['Reset password','Email me a reset link']}[authMode];
-  return `<form class="auth" id="authf" novalidate><img src="wordmark.png" alt="Harmonic Notion" style="width:220px"><h1>${t[0]}</h1>
+  return getAppCard(false)+`<form class="auth" id="authf" novalidate><img src="wordmark.png" alt="Harmonic Notion" style="width:220px"><h1>${t[0]}</h1>
   ${authMode==='up'?'<p class="mut small" style="margin:0">Use your Vanderbilt email and choose a password.</p>':''}
   <label class="f">Vanderbilt email<input name="email" type="email" autocomplete="email" required placeholder="first.m.last@vanderbilt.edu"></label>
   ${authMode!=='reset'?`<label class="f">Password<input name="pw" type="password" autocomplete="${authMode==='up'?'new-password':'current-password'}" required></label>`:''}
@@ -279,6 +279,21 @@ function notifCard(){
     unknown:['Checking…','','']}[pushState]||['','',''];
   return `<section class="card notif"><div class="row"><div style="flex:1;min-width:220px"><div class="small mut">Notifications</div><b class="ns ns-${pushState}">${st[0]}</b><p class="small mut" style="margin:6px 0 0">${st[1]}</p></div><div class="row">${st[2]}</div></div></section>`;
 }
+/* ---------- get the app (install prompt) ---------- */
+let installEvt=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;sched()});
+addEventListener('appinstalled',()=>{installEvt=null;toast('HNub is installed ✓');sched()});
+const isPhone=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const isAndroid=()=>/Android/i.test(navigator.userAgent);
+const getAppDismissed=()=>{try{return localStorage.getItem('hnub-getapp-x')==='1'}catch(e){return false}};
+function getAppCard(dismissable){
+  if(standalone()||!isPhone()||(dismissable&&getAppDismissed()))return '';
+  const ios=isIOS();
+  const steps=ios?`<ol class="gsteps"><li>Tap the <b>Share</b> button <span class="mut">(the square with an arrow, at the bottom of Safari or top right in Chrome)</span>.</li><li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open <b>HNub</b> from your Home Screen. That's the app!</li></ol>`
+    :installEvt?`<button class="btn" data-act="installApp" style="margin-top:6px">Install HNub</button>`
+    :`<ol class="gsteps"><li>Tap the <b>⋮</b> menu in the top right of Chrome.</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Open <b>HNub</b> from your home screen.</li></ol>`;
+  return `<section class="getapp"><img src="apple-touch-icon.png" alt="" class="gicon"><div style="flex:1;min-width:200px"><b>Get the HNub app</b><p class="small" style="margin:2px 0 6px;color:#d4d4d8">Put HNub on your home screen so it opens like an app${ios?' and can send you notifications':''}.</p>${steps}</div>${dismissable?'<button class="x sm" data-act="getAppX" aria-label="Dismiss">×</button>':''}</section>`;
+}
 /* ---------- Fun Wheel ---------- */
 const funKey=()=>'hnub-fun-'+today();
 let funSeenMem='',funLoading=false,funErr='',spinning=false;
@@ -373,7 +388,7 @@ function vHome(){
   const up=upcoming(),shown=showAllUp?up:up.slice(0,2);
   const todo=S.forms.filter(f=>!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>isOpenE(e)&&!(e.mode==='interest'&&(myDoc('cands').r||{})[e.id]));
   const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
-  return bdayBanner()+`<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span>${addBtn('addEvent','Add event')}</div>
+  return getAppCard(true)+bdayBanner()+`<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span>${addBtn('addEvent','Add event')}</div>
   ${shown.length?shown.map(eventCard).join(''):empty('Nothing on the calendar yet.')}
   ${up.length>2?`<button class="ghost" data-act="moreUp">${showAllUp?'Show fewer':`See all ${up.length} upcoming events`}</button>`:''}</section>
   <section style="margin-top:0"><h2 style="margin-bottom:14px">Your to-dos</h2>
@@ -970,6 +985,8 @@ document.addEventListener('click',async e=>{
   if(!b){if(e.target===$('#sh'))askClose();return}
   const a=b.dataset.act,id=b.dataset.id,find=k=>S[k].find(x=>x.id===id);
   if(a==='close')return askClose();
+  if(a==='getAppX'){try{localStorage.setItem('hnub-getapp-x','1')}catch(_){}return render()}
+  if(a==='installApp'){if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;sched()})}return}
   if(a==='signout'){closeSheet();await sb.auth.signOut();return}
   if(!me)return;
   if(a==='rsvp'){const v=b.dataset.v,cur=myRsvp(id);b.parentElement.querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('on',x===b&&cur!==v));
