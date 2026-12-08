@@ -241,15 +241,18 @@ emoji-picker{width:100%;height:330px;--background:var(--bg);--border-color:var(-
 .gbox{background:var(--s2);border:1px solid var(--line);border-radius:18px;padding:22px;max-width:380px;box-shadow:-3px 0 0 var(--cy),3px 0 0 var(--mg)}
 .gbox h3{font-size:19px;margin-bottom:8px}.gbox p{margin:0 0 18px;font-size:16px}
 .nick .ne{font-size:14px;line-height:1}
+.tn em{display:block;font-style:normal;font-size:11.5px;color:var(--cy);white-space:nowrap;margin-top:2px}
+.tn.ghost{border-style:dashed;background:transparent}.tn.ghost b{color:var(--mut);display:block}.tn.ghost span{display:block}
+.tn.flash{animation:flash 1.6s ease}@keyframes flash{0%,60%{box-shadow:0 0 0 3px var(--cy)}100%{box-shadow:none}}
 .lb{max-width:100%;max-height:70vh;display:block;margin:0 auto;border-radius:10px}
 </style>
 <div class="sh" id="sh" hidden></div>
 <div id="toast" hidden role="status"></div>
 <div id="drop" hidden><div><b>Drop to add photos</b><span>Photos or whole folders. They all go into the slideshow.</span></div></div>
 <input type="file" id="pf" accept="image/*" multiple hidden>
-<script src="config.js?v=1796698630"></script>
+<script src="config.js?v=1796699242"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script type="module" src="https://cdn.jsdelivr.net/npm/emoji-picker-element@1.29.1/index.js"></script>
-<script src="app.js?v=1796698630"></script>
+<script src="app.js?v=1796699242"></script>
 </body>
 </html>

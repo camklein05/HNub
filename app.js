@@ -298,14 +298,19 @@ function vProfile(){
   ${mine?'<div style="margin-top:24px"><button class="ghost" data-act="signout">Sign out</button></div>':''}`;
 }
 function vTree(){
-  const ids=new Set(S.tree.map(n=>n.id)),kids={};
+  const byId=Object.fromEntries(S.tree.map(n=>[n.id,n])),kids={},co={};
   const srt=(a,b)=>String(a.cls||'').localeCompare(String(b.cls||''))||String(a.name).localeCompare(String(b.name));
-  for(const n of S.tree){const p=ids.has(n.big)&&n.big!==n.id?n.big:'';(kids[p]||(kids[p]=[])).push(n)}
+  for(const n of S.tree){const p=byId[n.big]&&n.big!==n.id?n.big:'';(kids[p]||(kids[p]=[])).push(n);
+    if(p&&byId[n.big2]&&n.big2!==n.id&&n.big2!==n.big)(co[n.big2]||(co[n.big2]=[])).push(n)}
+  const bigs=n=>[n.big,n.big2].filter(b=>byId[b]).map(b=>byId[b].name);
   const seen=new Set();
-  const node=(n,root)=>{seen.add(n.id);const ch=(kids[n.id]||[]).filter(c=>!seen.has(c.id)).sort(srt);return `<li><button class="tn ${root?'root':''}" data-act="editNode" data-id="${esc(n.id)}"><b>${esc(n.name)}</b><span>${esc(n.cls||'')}</span></button>${ch.length?`<ul>${ch.map(c=>node(c)).join('')}</ul>`:''}</li>`};
+  const node=(n,root)=>{seen.add(n.id);
+    const ch=[...(kids[n.id]||[]).filter(c=>!seen.has(c.id)).map(c=>({c})),...(co[n.id]||[]).map(c=>({c,ghost:1}))].sort((a,b)=>srt(a.c,b.c));
+    const two=bigs(n).length>1;
+    return `<li><button class="tn ${root?'root':''}" id="tn-${esc(n.id)}" data-act="editNode" data-id="${esc(n.id)}"><b>${esc(n.name)}</b><span>${esc(n.cls||'')}</span>${two?`<em>${esc(bigs(n).join(' + '))}</em>`:''}</button>${ch.length?`<ul>${ch.map(x=>x.ghost?`<li><button class="tn ghost" data-act="jumpNode" data-id="${esc(x.c.id)}" title="Also ${esc(byId[x.c.big].name)}'s little"><b>${esc(x.c.name)}</b><span>co-little with ${esc(byId[x.c.big].name)} ↗</span></button></li>`:node(x.c)).join('')}</ul>`:''}</li>`};
   let fams=(kids['']||[]).sort(srt).map(r=>`<div class="fam"><p class="famname">The ${esc(r.name)} line</p><div class="tree"><ul>${node(r,true)}</ul></div></div>`).join('');
   const orphans=S.tree.filter(n=>!seen.has(n.id));if(orphans.length)fams+=orphans.map(r=>`<div class="fam"><div class="tree"><ul>${node(r,true)}</ul></div></div>`).join('');
-  return head('Family tree',`<button class="btn" data-act="addNode">+ Add someone</button>`)+`<p class="mut" style="margin:-4px 0 18px">Bigs and littles across every class, alumni included. Tap anyone to edit.</p>`+(S.tree.length?fams:empty('Start the tree: add the oldest big you know, then their littles.'));
+  return head('Family tree',`<button class="btn" data-act="addNode">+ Add someone</button>`)+`<p class="mut" style="margin:-4px 0 18px">Bigs and littles across every class, alumni included. A little can have two bigs: they show under both, with a dashed link card under the second. Tap anyone to edit.</p>`+(S.tree.length?fams:empty('Start the tree: add the oldest big you know, then their littles.'));
 }
 function vForms(){
   const fs=[...S.forms].sort((a,b)=>String(a.due||'9').localeCompare(String(b.due||'9')));
@@ -527,12 +532,15 @@ function attSheet(ev){
     try{if(rows.length)await W('attendance',sb.from('attendance').upsert(rows));rows.forEach(r=>document.querySelector(`[data-act=mark][data-u="${CSS.escape(r.user_id)}"][data-v=p]`)?.classList.add('on'));b.textContent='Done ✓'}catch(e){$('#sherr').textContent=errMsg(e)}};
 }
 function nodeSheet(n={}){
-  const desc=id=>{const out=new Set([id]);let grew=true;while(grew){grew=false;for(const x of S.tree)if(out.has(x.big)&&!out.has(x.id)){out.add(x.id);grew=true}}return out};
+  const desc=id=>{const out=new Set([id]);let grew=true;while(grew){grew=false;for(const x of S.tree)if((out.has(x.big)||out.has(x.big2))&&!out.has(x.id)){out.add(x.id);grew=true}}return out};
   const bad=n.id?desc(n.id):new Set();
-  const opts=[['','No big (start of a line)'],...S.tree.filter(x=>!bad.has(x.id)).sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(x=>[x.id,x.name+(x.cls?' · '+x.cls:'')])];
-  sheet(n.id?`Edit ${n.name}`:'Add to the family tree',fld('Name','name',n.name,'text','required')+fld('Class / year joined','cls',n.cls,'text','placeholder="Fall 2024"')+sel('Their big','big',opts,n.big||''),
-  {onSubmit:fd=>W('tree',sb.from('tree').upsert({id:n.id||uuid(),name:gv(fd,'name'),cls:gv(fd,'cls'),big:nul(gv(fd,'big'))})),
-   onDelete:n.id?async()=>{await run(sb.from('tree').update({big:n.big||null}).eq('big',n.id));await W('tree',sb.from('tree').delete().eq('id',n.id))}:null});
+  const people=S.tree.filter(x=>!bad.has(x.id)).sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(x=>[x.id,x.name+(x.cls?' · '+x.cls:'')]);
+  sheet(n.id?`Edit ${n.name}`:'Add to the family tree',fld('Name','name',n.name,'text','required')+fld('Class / year joined','cls',n.cls,'text','placeholder="Fall 2024"')+
+   sel('Their big','big',[['','No big (start of a line)'],...people],n.big||'')+sel('Second big (if they have co-bigs)','big2',[['','None'],...people],n.big2||'')+`<p class="help">Two bigs who share a little? Pick one as “Their big” and the other as “Second big.”</p>`,
+  {onSubmit:async fd=>{const big=nul(gv(fd,'big')),big2=nul(gv(fd,'big2'));
+     if(big2&&!big)throw{message:'Pick “Their big” first, then the second big.'};if(big2&&big2===big)throw{message:'The two bigs need to be different people.'};
+     await W('tree',sb.from('tree').upsert({id:n.id||uuid(),name:gv(fd,'name'),cls:gv(fd,'cls'),big,big2}))},
+   onDelete:n.id?async()=>{await run(sb.from('tree').update({big:n.big||null}).eq('big',n.id));await run(sb.from('tree').update({big2:null}).eq('big2',n.id));await W('tree',sb.from('tree').delete().eq('id',n.id))}:null});
 }
 function askSheet(){sheet('Ask a question',area('Your question','q','','required')+`<p class="help">An officer will answer it here in the FAQ.</p>`,{submit:'Ask',onSubmit:fd=>W('questions',sb.from('questions').insert({q:gv(fd,'q'),by:me}))})}
 function faqSheet(f={},fromAsk){
@@ -565,7 +573,7 @@ document.addEventListener('click',async e=>{
     addForm:()=>formSheet(),editForm:()=>formSheet(find('forms')),fill:()=>fillSheet(find('forms')),resp:()=>respSheet(find('forms')),
     addElection:()=>elSheet(),editElection:()=>elSheet(find('elections')),run:()=>runSheet(find('elections')),takeAtt:()=>attSheet(find('events')),
     addPoll:()=>pollSheet(),editPoll:()=>pollSheet(find('polls')),editMe:()=>meSheet(),settings:()=>setSheet(),
-    addNode:()=>nodeSheet(),editNode:()=>nodeSheet(find('tree')),ask:()=>askSheet(),addFaq:()=>faqSheet(),editFaq:()=>faqSheet(find('faq')),answer:()=>faqSheet(find('ask'),true)})[a]?.();
+    addNode:()=>nodeSheet(),jumpNode:()=>{const el=document.getElementById('tn-'+id);if(el){el.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')}},editNode:()=>nodeSheet(find('tree')),ask:()=>askSheet(),addFaq:()=>faqSheet(),editFaq:()=>faqSheet(find('faq')),answer:()=>faqSheet(find('ask'),true)})[a]?.();
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sh').hidden)closeSheet();if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('dz')){e.preventDefault();$('#pf').click()}});
 document.addEventListener('input',e=>{if(e.target.id==='songq'){songQ=e.target.value;drawSongs()}if(e.target.id==='faqq'){faqQ=e.target.value;drawFaq()}});
