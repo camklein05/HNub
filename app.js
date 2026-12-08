@@ -20,7 +20,7 @@ const uuid=()=>crypto.randomUUID();
 const CFG=window.HNUB||{};
 const sb=(CFG.url&&CFG.key&&window.supabase)?window.supabase.createClient(CFG.url,CFG.key):null;
 
-let alum=false,myStatus='active',isPrez=false,core=false,me=null,myEmail='',admin=false,lead=false,painting=false,authMode='in',recovering=false;
+let previewAlum=false,realPrez=false,alum=false,myStatus='active',isPrez=false,core=false,me=null,myEmail='',admin=false,lead=false,painting=false,authMode='in',recovering=false;
 let songF='all',songQ='',faqQ='',curPoll=null,selCell=null,showAllUp=false;
 const R={};
 const S={conf:[],settings:{},members:[],active:[],alumni:[],events:[],songs:[],ann:[],forms:[],elections:[],polls:[],rsvps:[],responses:[],cands:[],avail:[],att:[],faq:[],ask:[],photos:[],tree:[]};
@@ -60,6 +60,7 @@ function derive(){
   S.members=pr.filter(p=>(!al.length||alBy[p.email])&&stOf(p)!=='alumni').map(p=>({...p,status:stOf(p)}));
   S.active=S.members.filter(p=>p.status==='active');
   S.alumni=pr.filter(p=>alBy[p.email]&&stOf(p)==='alumni').map(p=>({...p,status:'alumni'}));
+  realPrez=isPrez;if(previewAlum&&realPrez){alum=true;myStatus='alumni';admin=lead=core=isPrez=false}
   S.events=(R.events||[]).map(e=>({id:e.id,title:titleCase(e.title),type:e.type,date:e.date,start:e.start_t,end:e.end_t,loc:e.loc,notes:e.notes,abroad:e.abroad,alumni:e.alumni}));
   S.rsvps=groupBy(R.rsvps,'e',r=>({k:r.event_id,v:r.status}));
   S.att=groupBy(R.attendance,'e',r=>({k:r.event_id,v:r.status}));
@@ -80,7 +81,7 @@ function derive(){
 /* ---------- render ---------- */
 let rq=0;function sched(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(!painting&&!spinning)render()})}
 let curProfile=null,bdayPreview=false;
-function route(){let h=location.hash.slice(1)||'home';if(h==='birthday-preview'){bdayPreview=true;history.replaceState(null,'','#home');h='home';setTimeout(()=>confetti(220),300)}if(h==='profile'){curProfile=me;return'profile'}if(h.startsWith('profile-')){curProfile=h.slice(8);return'profile'}if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
+function route(){let h=location.hash.slice(1)||'home';if(h==='alumni-preview'){previewAlum=true;history.replaceState(null,'','#home');h='home';derive()}if(h==='birthday-preview'){bdayPreview=true;history.replaceState(null,'','#home');h='home';setTimeout(()=>confetti(220),300)}if(h==='profile'){curProfile=me;return'profile'}if(h.startsWith('profile-')){curProfile=h.slice(8);return'profile'}if(h.startsWith('poll-')){curPoll=h.slice(5);return'poll'}return h}
 /* who an item (form, poll, election, announcement, event) is for: Active always, Abroad if ticked, Inactive never */
 const forStat=(x,st)=>(st||'active')==='active'||(st==='abroad'&&!!x?.abroad);
 const forMe=x=>forStat(x,myStatus);
@@ -111,6 +112,7 @@ function render(){
   document.body.classList.toggle('gated',funLocked());
   const v={icca:vIcca,fun:vFun,conflicts:vConf,profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
   let top=status?`<div class="note">${esc(status)}</div>`:'';
+  if(previewAlum&&realPrez)top+=`<div class="note previewbar"><span style="flex:1"><b>Alumni preview.</b> This is what alumni see. Only you can see this preview.</span><button class="btn" data-act="exitPreview">Exit preview</button></div>`;
   const mp=prof(me);if(r==='home'&&mp.id&&!mp.avatar&&!mp.nickname&&!mp.hometown)top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Add a profile picture and a few fun facts so the group can get to know you.</span><button class="btn" data-act="editMe">Set up my profile</button></div>`;
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
   if(r==='music')drawSongs();if(r==='faq')drawFaq();
@@ -1058,6 +1060,7 @@ function membersSheet(){
   sheet('Members',`<p class="help" style="margin-top:0">Only these ${al.length} Vanderbilt emails can sign in to HNub. Add new members after auditions, and remove people who have left or graduated. Removing someone signs them out of HNub and stops their notifications.${isPrez?'':' Only the President can change or remove board members.'}</p>
    <details class="sthelp"><summary class="small">What do Abroad, Inactive and Alumni do?</summary><ul class="small mut"><li><b>Abroad</b>: can still open HNub, but get no notifications or to-dos, except forms, polls, elections, announcements and events where you tick “Also include Abroad members.” Left out of attendance and the Fun Wheel.</li><li><b>Inactive</b>: can still open HNub, but never get notifications or to-dos, and aren't counted on anything.</li><li><b>Alumni</b>: see the alumni version of HNub: shows and socials, the repertoire, photos, people, the Family Tree, and announcements you tick “Also show to alumni.” They're only notified when you tick that box. They lose any board title.</li></ul></details>
    <div class="mlist">${al.map(a=>`<div class="mrow"><div style="flex:1;min-width:0"><b>${esc(a.name)}</b>${a.title?` <span class="small" style="color:var(--cy)">${esc(a.title)}</span>`:''}<div class="small mut" style="overflow-wrap:anywhere">${esc(a.email)}${a.joined?'':' · <span style="color:var(--warn)">hasn\'t signed up yet</span>'}</div></div><div class="mact">${canSt(a)?`<select data-status="${esc(a.email)}" aria-label="Status for ${esc(a.name)}">${Object.entries(MSTATUS).map(([k,l])=>`<option value="${k}" ${(a.status||'active')===k?'selected':''}>${l}</option>`).join('')}</select>`:stTag(a.status)}${canRm(a)?`<button type="button" class="ghost small danger" data-act="rmMember" data-email="${esc(a.email)}">Remove</button>`:''}</div></div>`).join('')}</div>
+   ${isPrez?'<a class="ghost small" href="#alumni-preview" style="margin-top:12px;display:inline-flex">Preview what alumni see</a>':''}
    <h4 style="margin:20px 0 0">Add a member</h4>`+fld('Full name','name','','text','placeholder="First Last" autocomplete="off"')+fld('Vanderbilt email','email','','email','placeholder="first.last@vanderbilt.edu" autocomplete="off" autocapitalize="off"')+`<p class="help">They'll be a Member. ${isPrez?'Give them a title in Officers &amp; leadership.':'The President can give them a title.'} Then send them the HNub link so they can create a password.</p>`,
   {submit:'Add member',onSubmit:async fd=>{
     const name=gv(fd,'name'),email=gv(fd,'email').toLowerCase();
@@ -1159,6 +1162,7 @@ document.addEventListener('click',async e=>{
   if(a==='iccaMove'){const d=iccaData(),set=d.set.filter(x=>S.songs.some(s=>s.id===x.song_id)),i=+b.dataset.i,j=i+ +b.dataset.v;if(j<0||j>=set.length)return;[set[i],set[j]]=[set[j],set[i]];try{await saveIcca({set:set.map(x=>({song_id:x.song_id}))})}catch(err){toast(errMsg(err))}return}
   if(a==='spin')return spinWheel();
   if(a==='members')return membersSheet();
+  if(a==='exitPreview'){previewAlum=false;derive();location.hash='people';render();return}
   if(a==='rmMember')return rmMember(b);
   if(a==='setRoom'){if(!admin)return;return roomSheet(find('events'))}
   if(a==='funDone'){markFunSeen();document.body.classList.remove('gated');location.hash='home';return}
