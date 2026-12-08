@@ -5,7 +5,10 @@
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || Deno.env.get("SUPABASE_SECRET_KEY") ||
+  (() => { try { const k = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}"); return k.default || Object.values(k)[0]; } catch { return ""; } })();
+if (!SERVICE_KEY) console.error("HNub notify: no service key found in this function's environment");
+const db = createClient(Deno.env.get("SUPABASE_URL")!, SERVICE_KEY as string, {
   auth: { persistSession: false },
 });
 const cors = {
