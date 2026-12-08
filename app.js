@@ -468,7 +468,7 @@ function meSheet(){
   const p=prof(me),[bm,bd]=(p.birthday||'-').split('-');
   const opt=(l)=>[['',l],];
   sheet('Edit profile',`<div class="avedit">${avatar(me,'lg')}<label class="ghost" style="cursor:pointer">Choose profile picture<input type="file" name="avatar" accept="image/*" hidden></label></div>`+
-   fld('Nickname','nickname',p.nickname,'text','maxlength="40" placeholder="Shows in a bubble under your name"')+
+   fld('Fuck fuck name','nickname',p.nickname,'text','maxlength="40" placeholder="Shows in a bubble under your name"')+
    `<div class="two">${fld('Hometown','hometown',p.hometown,'text','placeholder="Nashville, TN"')}${sel('Grade','grade',[['','Choose…'],...['First-year','Sophomore','Junior','Senior','Grad student'].map(g=>[g,g])],p.grade||'')}</div>`+
    `<div class="two">${sel('In HN since','hn_since',[['','Choose…'],...hnTerms().map(t=>[t,t])],p.hn_since||'')}${sel('T-shirt size','shirt',[['','Choose…'],...['XS','S','M','L','XL','XXL'].map(x=>[x,x])],p.shirt||'')}</div>`+
    `<div class="two">${sel('Birthday month','bm',[['','Month'],...MONTHS.map((m,i)=>[String(i+1).padStart(2,'0'),m])],bm||'')}${sel('Birthday day','bd',[['','Day'],...Array.from({length:31},(_,i)=>[String(i+1).padStart(2,'0'),String(i+1)])],bd||'')}</div>`+
