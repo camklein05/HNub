@@ -237,6 +237,44 @@ function eventCard(ev){
   ${ev.notes?`<p style="margin:0;white-space:pre-wrap;font-size:14px">${esc(ev.notes)}</p>`:''}
   ${admin?`<div class="rsvp"><button class="link" data-act="editEvent" data-id="${esc(ev.id)}">Edit</button></div>`:''}</div></article>`;
 }
+/* ---------- push notifications ---------- */
+const notify=(kind,id)=>{try{sb.functions.invoke('notify',{body:{kind,id}}).catch(()=>{})}catch(e){}};
+const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+let swReg=null,pushState='unknown';
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;refreshPush()}).catch(()=>{});
+async function refreshPush(){
+  if(!pushSupported()){pushState=isIOS()&&!standalone()?'ios-install':'unsupported';sched();return}
+  if(Notification.permission==='denied'){pushState='denied';sched();return}
+  try{const r=swReg||await navigator.serviceWorker.ready;const sub=await r.pushManager.getSubscription();pushState=sub?'on':'off'}catch(e){pushState='off'}sched();
+}
+const b64u=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+async function pushOn(btn){
+  btn.disabled=true;btn.textContent='Turning on…';
+  try{
+    const perm=await Notification.requestPermission();if(perm!=='granted'){pushState=perm==='denied'?'denied':'off';throw{message:'Notifications weren\'t allowed.'}}
+    const {data,error}=await sb.functions.invoke('notify',{body:{kind:'key'}});if(error||!data?.publicKey)throw{message:"The notification server isn't set up yet. Ask Cameron."};
+    const r=swReg||await navigator.serviceWorker.ready;
+    let sub=await r.pushManager.getSubscription();if(!sub)sub=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(data.publicKey)});
+    const j=sub.toJSON();await run(sb.from('push_subs').upsert({endpoint:j.endpoint,user_id:me,p256dh:j.keys.p256dh,auth:j.keys.auth}));
+    pushState='on';toast('Notifications are on ✓');notify('test');
+  }catch(e){toast(e?.name==='NotAllowedError'||/denied/i.test(e?.message||'')?'Notifications are blocked for HNub. Allow them in your phone or browser settings, then try again.':e?.name==='AbortError'?'Your browser couldn\'t connect to its notification service. Try again in a minute.':(e?.message||'Notifications couldn\'t be turned on.'),7000)}
+  sched();
+}
+async function pushOff(btn){
+  btn.disabled=true;try{const r=swReg||await navigator.serviceWorker.ready;const sub=await r.pushManager.getSubscription();
+    if(sub){await sb.from('push_subs').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}pushState='off';toast('Notifications are off on this device.')}catch(e){toast(errMsg(e))}sched();
+}
+function notifCard(){
+  const st={on:['On for this device','You\'ll get notified about announcements, new forms and polls, elections, conflicts and birthdays.','<button class="ghost" data-act="pushTest">Send a test</button><button class="ghost" data-act="pushOff">Turn off</button>'],
+    off:['Off','Get a notification on this device when there\'s an announcement, a new form or poll, an election, a conflict update or a birthday.','<button class="btn" data-act="pushOn">Turn on notifications</button>'],
+    'ios-install':['Add HNub to your Home Screen first','On iPhone, notifications only work from the Home Screen app. In Safari tap <b>Share</b> (the square with an arrow) → <b>Add to Home Screen</b>, open HNub from your Home Screen, then come back here to turn them on.',''],
+    denied:['Blocked','Notifications are blocked for HNub on this device. Turn them on in your phone or browser settings (Settings → Notifications → HNub), then come back here.',''],
+    unsupported:['Not available here','This browser can\'t receive notifications. Try Chrome on Android or a computer, or HNub from your iPhone Home Screen.',''],
+    unknown:['Checking…','','']}[pushState]||['','',''];
+  return `<section class="card notif"><div class="row"><div style="flex:1;min-width:220px"><div class="small mut">Notifications</div><b class="ns ns-${pushState}">${st[0]}</b><p class="small mut" style="margin:6px 0 0">${st[1]}</p></div><div class="row">${st[2]}</div></div></section>`;
+}
 /* ---------- birthdays ---------- */
 const todayMD=()=>{const d=new Date();return `${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
 const isLeap=y=>y%4===0&&(y%100!==0||y%400===0);
@@ -261,6 +299,7 @@ function checkBirthdays(){
   if(!R.profiles||!me)return;const day=today();if(bdayChecked===day)return;bdayChecked=day;
   const seen=k=>{try{if(localStorage.getItem(k))return true;localStorage.setItem(k,'1')}catch(e){}return false};
   const bp=birthdayPeople();if(!bp.length)return;
+  if(bp.some(p=>bdayToday(p.birthday)))notify('birthdays');
   if(bp.some(p=>p.id===me)){if(!seen('hnub-bday-me-'+day))setTimeout(()=>confetti(220),400)}
   else if(!seen('hnub-bday-'+day)){setTimeout(()=>confetti(90),400);toast(`It's ${bp.map(p=>(names[p.id]||'').split(' ')[0]||'someone').join(' and ')}'s birthday today!`,6000)}
 }
@@ -401,9 +440,10 @@ function vProfile(){
   const ig=instaOk(p.insta)?p.insta:'';
   const facts=[['Hometown',p.hometown],['Grade',p.grade],['In HN since',p.hn_since],['Birthday',fmtBday(p.birthday)],['Favorite song',p.fav_song],['Favorite Broadway musical',p.fav_musical],['T-shirt size',p.shirt],['Instagram',ig?`<a href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">@${esc(ig)}</a>`:'',1],['Email',p.email],['Phone',p.phone]].filter(f=>f[1]);
   return `${mine?'':'<a href="#people" class="link">← People</a>'}<section class="phead">${avatar(id,'xl')}<div><h1>${esc(nm(id))}</h1>${nick(id)}${t?`<div style="color:var(--cy);font-weight:600;margin-top:8px">${esc(t)}</div>`:''}</div><span class="sp"></span>${mine?'<button class="btn" data-act="editMe">Edit profile</button>':''}</section>
+  ${mine?notifCard():''}
   ${p.fun_fact?`<div class="card funfact"><div class="small mut">Fun fact</div><p>${esc(p.fun_fact)}</p></div>`:''}
   ${facts.length?`<dl class="facts">${facts.map(([k,v,html])=>`<div><dt>${esc(k)}</dt><dd>${html?v:esc(v)}</dd></div>`).join('')}</dl>`:empty(mine?'Your profile is empty. Tap “Edit profile” to fill it in.':'They haven\'t filled in their profile yet.')}
-  ${mine?'<div style="margin-top:24px"><button class="ghost" data-act="signout">Sign out</button></div>':''}`;
+  ${mine?`<div style="margin-top:16px"><button class="ghost" data-act="signout">Sign out</button></div>`:''}`;
 }
 function vTree(){
   const head_=head('Family Tree',admin?`<button class="btn" data-act="addNode">+ Add someone</button>`:'')+`<p class="mut" style="margin:-4px 0 18px">Bigs and littles across every class, alumni included.${admin?' Tap anyone to edit.':''}</p>`;
@@ -482,13 +522,13 @@ function confSheet(){
   sheet('Request a conflict',sel('Event','event',up.map(e=>[e.id,evLabel(e)]),up[0].id)+sel('Conflict','kind',Object.entries(KIND),'absent')+
    fld('Details (optional)','detail','','text','placeholder="e.g. arriving around 8:30"')+area('Reason','reason','','required placeholder="Midterm, work shift, doctor appointment…"')+`<p class="help">Only officers see your reason.</p>`,
   {submit:'Send request',onSubmit:async fd=>{const ev=gv(fd,'event');if(S.conf.some(c=>c.user_id===me&&c.event_id===ev&&c.status!=='denied'))throw{message:'You already have a request for that event.'};
-    await W('conflicts',sb.from('conflicts').insert({event_id:ev,user_id:me,kind:gv(fd,'kind'),detail:gv(fd,'detail'),reason:gv(fd,'reason')}).then(r=>{if(r.error&&/conflicts/.test(r.error.message))r.error={message:'Conflicts need a quick database update first: ask Cameron to run conflicts-rehearsals.sql.'};return r}))}});
+    const cid=uuid();await W('conflicts',sb.from('conflicts').insert({id:cid,event_id:ev,user_id:me,kind:gv(fd,'kind'),detail:gv(fd,'detail'),reason:gv(fd,'reason')}).then(r=>{if(r.error&&/conflicts/.test(r.error.message))r.error={message:'Conflicts need a quick database update first: ask Cameron to run conflicts-rehearsals.sql.'};return r}));notify('conflict_request',cid)}});
 }
 async function decideConf(id,status){const c=S.conf.find(x=>x.id===id);if(!c)return;
   if(!core){toast('Only the President, VP and Music Director can decide conflicts.');return}
   try{const r=await sb.from('conflicts').update({status,decided_by:status==='pending'?null:me,prez_seen:isPrez||status==='pending'}).eq('id',id);
     if(r.error&&/prez_seen/.test(r.error.message))await run(sb.from('conflicts').update({status,decided_by:status==='pending'?null:me}).eq('id',id));else if(r.error)throw r.error;
-    await load('conflicts');
+    await load('conflicts');if(status!=='pending')notify('conflict_decision',id);
     if(c.kind==='absent'&&lead){const cur=(docOf('att',c.user_id).e||{})[c.event_id];
       if(status==='approved'&&!cur)await W('attendance',sb.from('attendance').upsert({event_id:c.event_id,user_id:c.user_id,status:'x'}));
       if(status!=='approved'&&cur==='x')await W('attendance',sb.from('attendance').delete().match({event_id:c.event_id,user_id:c.user_id}))}
@@ -593,7 +633,7 @@ const nul=v=>v===''?null:v;
 
 function evSheet(ev={}){
   sheet(ev.id?'Edit event':'New event',fld('Title','title',ev.title,'text','required placeholder="Tuesday rehearsal"')+sel('Type','type',Object.entries(TYPES),ev.type||'rehearsal')+fld('Date','date',ev.date||today(),'date','required')+`<div class="two">${fld('Starts','start',ev.start||'19:00','time')}${fld('Ends','end',ev.end||'','time')}</div>`+fld('Location','loc',ev.loc)+area('Notes','notes',ev.notes),
-  {onSubmit:fd=>W('events',sb.from('events').upsert({id:ev.id||uuid(),title:titleCase(gv(fd,'title')),type:gv(fd,'type'),date:gv(fd,'date'),start_t:gv(fd,'start'),end_t:gv(fd,'end'),loc:gv(fd,'loc'),notes:gv(fd,'notes')})),
+  {onSubmit:async fd=>{const nid=ev.id||uuid();await W('events',sb.from('events').upsert({id:nid,title:titleCase(gv(fd,'title')),type:gv(fd,'type'),date:gv(fd,'date'),start_t:gv(fd,'start'),end_t:gv(fd,'end'),loc:gv(fd,'loc'),notes:gv(fd,'notes')}));if(!ev.id&&!/rehearsal/i.test(gv(fd,'title')))notify('event',nid)},
    onDelete:ev.id?()=>W('events',sb.from('events').delete().eq('id',ev.id)):null});
 }
 /* ---------- audio compression (WAV/AIFF/big files -> MP3) ---------- */
@@ -654,7 +694,7 @@ function songSheet(s={}){
 }
 function annSheet(a={}){
   sheet(a.id?'Edit announcement':'Post announcement',fld('Headline','title',a.title,'text','required')+area('Message','body',a.body)+(lead?chk('Pin to the top','pinned',a.pinned):''),
-  {submit:a.id?'Save':'Post',onSubmit:fd=>W('announcements',sb.from('announcements').upsert({id:a.id||uuid(),title:gv(fd,'title'),body:gv(fd,'body'),pinned:lead?!!fd.get('pinned'):!!a.pinned,by:a.by||me})),
+  {submit:a.id?'Save':'Post',onSubmit:async fd=>{const nid=a.id||uuid();await W('announcements',sb.from('announcements').upsert({id:nid,title:gv(fd,'title'),body:gv(fd,'body'),pinned:lead?!!fd.get('pinned'):!!a.pinned,by:a.by||me}));if(!a.id)notify('announcement',nid)},
    onDelete:a.id&&lead?()=>W('announcements',sb.from('announcements').delete().eq('id',a.id)):null});
 }
 const QTYPES=[['short','Short answer'],['long','Paragraph'],['choice','Multiple choice'],['checks','Checkboxes'],['yesno','Yes / No'],['scale','Agree / disagree scale'],['date','Date']];
@@ -680,7 +720,7 @@ function formSheet(f={}){
     qs=qs.map(q=>({...q,label:q.label.trim(),opts:hasOpts(q.type)?q.opts.map(o=>o.trim()).filter(Boolean):[]}));
     const bad=qs.findIndex(q=>!q.label);if(bad>=0)throw{message:`Question ${bad+1} needs some text.`};
     const few=qs.findIndex(q=>hasOpts(q.type)&&q.opts.length<2);if(few>=0)throw{message:`Question ${few+1} needs at least two options.`};
-    return W('forms',sb.from('forms').upsert({id:f.id||uuid(),title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:qs.map(q=>({id:q.id,label:q.label,type:q.type,...(hasOpts(q.type)?{opts:q.opts}:{}),required:q.required,...(q.comment?{comment:true}:{})})),closed:!!fd.get('closed'),anon:f.id&&S.responses.some(d=>(d.f||{})[f.id])?!!f.anon:!!fd.get('anon')}).then(r=>{if(r.error&&/anon/.test(r.error.message))r.error={message:'Anonymous forms need a quick database update first: run anon-forms.sql in Supabase.'};return r}))},
+    const nid=f.id||uuid();return W('forms',sb.from('forms').upsert({id:nid,title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:qs.map(q=>({id:q.id,label:q.label,type:q.type,...(hasOpts(q.type)?{opts:q.opts}:{}),required:q.required,...(q.comment?{comment:true}:{})})),closed:!!fd.get('closed'),anon:f.id&&S.responses.some(d=>(d.f||{})[f.id])?!!f.anon:!!fd.get('anon')}).then(r=>{if(r.error&&/anon/.test(r.error.message))r.error={message:'Anonymous forms need a quick database update first: run anon-forms.sql in Supabase.'};return r})).then(()=>{if(!f.id)notify('form',nid)})},
    onDelete:f.id?()=>W('forms',sb.from('forms').delete().eq('id',f.id)):null});
   draw();
   $('#addq').onclick=()=>{qs.push(normQ({type:'short'}));draw();$('#qb .qcard:last-child .qlabel').focus()};
@@ -741,7 +781,7 @@ function elSheet(e={}){
    <label class="fo"><input type="radio" name="mode" value="video" ${mode==='video'?'checked':''}><span><b>Open video submissions</b><span class="small mut" style="display:block">Candidates post a link to a speech video, plus a written statement.</span></span></label>`+
    (()=>{const d=e.deadline?new Date(e.deadline):null;return `<div class="two">${fld('Deadline (optional)','dl_d',d?ymd(d):'','date')}${fld('Time','dl_t',d?`${pad(d.getHours())}:${pad(d.getMinutes())}`:'23:59','time')}</div><p class="help">After the deadline, sign-ups close and it leaves everyone's Home to-dos.</p>`})()+
    chk('Open (members can sign up / submit)','open',e.id?e.open:true)+(e.id?'<p class="help">Switching type keeps everyone already on the list.</p>':''),
-  {onSubmit:fd=>W('elections',sb.from('elections').upsert({id:e.id||uuid(),position:gv(fd,'position'),descr:gv(fd,'desc'),mode:gv(fd,'mode')||'interest',open:!!fd.get('open'),deadline:gv(fd,'dl_d')?new Date(`${gv(fd,'dl_d')}T${gv(fd,'dl_t')||'23:59'}`).toISOString():null}).then(r=>{if(r.error&&/mode|deadline/.test(r.error.message))r.error={message:'Elections need a quick database update first: run elections-update.sql in Supabase.'};return r})),
+  {onSubmit:fd=>{const nid=e.id||uuid();return W('elections',sb.from('elections').upsert({id:nid,position:gv(fd,'position'),descr:gv(fd,'desc'),mode:gv(fd,'mode')||'interest',open:!!fd.get('open'),deadline:gv(fd,'dl_d')?new Date(`${gv(fd,'dl_d')}T${gv(fd,'dl_t')||'23:59'}`).toISOString():null}).then(r=>{if(r.error&&/mode|deadline/.test(r.error.message))r.error={message:'Elections need a quick database update first: run elections-update.sql in Supabase.'};return r})).then(()=>{if(!e.id)notify('election',nid)})},
    onDelete:e.id?()=>W('elections',sb.from('elections').delete().eq('id',e.id)):null});
 }
 function runSheet(e){
@@ -766,7 +806,7 @@ function pollSheet(p={}){
   {submit:'Launch',onSubmit:async fd=>{const fh=+gv(fd,'fromH'),th=+gv(fd,'toH');if(th<=fh)throw{message:'The latest time must be after the earliest.'};
      const cols=mode==='week'?WEEK.filter(d=>fd.getAll('wk').includes(d)):[...picked].sort();
      if(!cols.length)throw{message:mode==='week'?'Pick at least one day.':'Tap at least one date.'};if(cols.length>21)throw{message:'Pick 21 dates or fewer.'};
-     const id=uuid();await W('polls',sb.from('polls').insert({id,title:gv(fd,'title'),mode,cols,from_h:fh,to_h:th,by:me}));location.hash='poll-'+id}});
+     const id=uuid();await W('polls',sb.from('polls').insert({id,title:gv(fd,'title'),mode,cols,from_h:fh,to_h:th,by:me}));notify('poll',id);location.hash='poll-'+id}});
   const drawCal=()=>{const y=cm.getFullYear(),m=cm.getMonth(),first=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate();
     let g=WEEK.map(d=>`<div class="dw">${d[0]}</div>`).join('')+'<div></div>'.repeat(first);
     for(let d=1;d<=n;d++){const k=ymd(new Date(y,m,d));g+=`<button type="button" class="d ${picked.has(k)?'on':''} ${k<today()?'past':''}" data-d="${k}" aria-pressed="${picked.has(k)}">${d}</button>`}
@@ -884,6 +924,9 @@ document.addEventListener('click',async e=>{
   if(a==='play')return playTrack(id,b.dataset.p);
   if(a==='addConf')return confSheet();
   if(a==='confetti')return confetti(160);
+  if(a==='pushOn')return pushOn(b);
+  if(a==='pushOff')return pushOff(b);
+  if(a==='pushTest'){notify('test');toast('Test sent. It should arrive in a few seconds.');return}
   if(a==='signup'){const on=!!((myDoc('cands').r||{})[id]);b.disabled=true;
     try{await W('candidates',on?sb.from('candidates').delete().match({election_id:id,user_id:me}):sb.from('candidates').upsert({election_id:id,user_id:me,link:'',statement:'',at:new Date().toISOString()}))}catch(err){toast(errMsg(err))}finally{b.disabled=false}return}
   if(a==='confOk')return decideConf(id,'approved');
@@ -923,7 +966,7 @@ document.addEventListener('pointerup',endPaint);document.addEventListener('point
 /* ---------- boot ---------- */
 let chan=null,started=false;
 async function start(){
-  if(started)return;started=true;
+  if(started)return;started=true;refreshPush();
   render();
   await Promise.all(TABLES.map(load));
   const pend={};
