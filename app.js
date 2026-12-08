@@ -274,8 +274,15 @@ function drawSongs(){
   ${s.artist?`<div class="small" style="color:#d4d4d8">Originally by ${esc(s.artist)}</div>`:''}
   <div class="small mut">${[s.arranger?'Arr. '+esc(s.arranger):'',s.soloist?'Solo: '+esc(s.soloist):''].filter(Boolean).join(' · ')}</div>${s.notes?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(s.notes)}</p>`:''}
   ${parts.length?`<div class="tracks">${parts.map(([k,l])=>trackOf(tr[k])?`<button class="trk ${now.song===s.id&&now.part===k?'on':''}" data-act="play" data-id="${esc(s.id)}" data-p="${esc(k)}" aria-label="Play ${esc(l)} track"><span class="pi">▶</span>${esc(k==='Full'?'Full mix':k)}</button>`:`<a class="trk" href="${esc(tr[k])}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join('')}</div>`:''}
-  ${okUrl(s.sheet)?`<div class="links"><a href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music</a></div>`:''}
+  ${trackOf(tr._sheet)?`<div class="links"><button class="ghost small" data-act="viewSheet" data-id="${esc(s.id)}">View sheet music</button></div>`:okUrl(s.sheet)?`<div class="links"><a href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music</a></div>`:''}
   ${admin?`<button class="link" data-act="editSong" data-id="${esc(s.id)}">Edit</button>`:''}</article>`}).join('')}</div>`:empty(S.songs.length?'No songs match.':'No songs in the repertoire yet.');
+}
+async function viewSheet(s){
+  const f=trackOf((s?.tracks||{})._sheet);if(!f)return;
+  const {data,error}=await sb.storage.from('photos').createSignedUrl(f.path,3600);if(error||!data?.signedUrl){toast("The sheet music couldn't be loaded.");return}
+  const u=data.signedUrl,img=/^image\//.test(f.type||'')||/\.(png|jpe?g|webp|gif|heic)$/i.test(f.path);
+  sheet(`${s.title}: sheet music`,img?`<img class="lb" src="${esc(u)}" alt="Sheet music">`:`<iframe class="pdfv" src="${esc(u)}" title="Sheet music for ${esc(s.title)}"></iframe>`,
+    {wide:true,extra:`<a class="ghost" href="${esc(u)}" target="_blank" rel="noopener">Open full screen</a>`});
 }
 /* ---------- track player ---------- */
 const now={song:null,part:null};
@@ -466,17 +473,17 @@ function songSheet(s={}){
   const tr=s.tracks||{};
   const row=([k,l])=>{const t=trackOf(tr[k]);return `<div class="trow"><b>${esc(l)}</b><span class="small mut tname">${t?esc(t.name||'Uploaded track'):'No track yet'}</span>
     <label class="ghost small" style="cursor:pointer">${t?'Replace':'Upload'}<input type="file" name="up_${k}" accept="audio/*,.mp3,.m4a,.wav,.aac" hidden></label>${t?`<label class="chk small" style="margin:0"><input type="checkbox" name="rm_${k}">Remove</label>`:''}</div>`};
-  sheet(s.id?'Edit song':'Add song',fld('Title','title',s.title,'text','required')+fld('Originally performed by','artist',s.artist,'text','placeholder="e.g. Fleetwood Mac"')+`<div class="two">${fld('Arranger','arranger',s.arranger)}${fld('Soloist(s)','soloist',s.soloist)}</div>`+sel('Status','status',Object.entries(STAT),s.status||'learning')+fld('Sheet music link','sheet',s.sheet,'url','placeholder="https://…"')+area('Notes','notes',s.notes)+
+  sheet(s.id?'Edit song':'Add song',fld('Title','title',s.title,'text','required')+fld('Originally performed by','artist',s.artist,'text','placeholder="e.g. Fleetwood Mac"')+`<div class="two">${fld('Arranger','arranger',s.arranger)}${fld('Soloist(s)','soloist',s.soloist)}</div>`+sel('Status','status',Object.entries(STAT),s.status||'learning')+`<p style="margin:16px 0 2px;font-weight:600">Sheet music</p><div class="trow"><span class="small mut tname" style="flex:1">${trackOf(tr._sheet)?esc(tr._sheet.name||'Uploaded'):'No sheet music yet'}</span><label class="ghost small" style="cursor:pointer">${trackOf(tr._sheet)?'Replace':'Upload PDF or image'}<input type="file" name="up__sheet" accept="application/pdf,image/*,.pdf" hidden></label>${trackOf(tr._sheet)?'<label class="chk small" style="margin:0"><input type="checkbox" name="rm__sheet">Remove</label>':''}</div>`+area('Notes','notes',s.notes)+
    `<p style="margin:20px 0 2px;font-weight:600">Part recordings</p><p class="help" style="margin:0 0 6px">Upload an MP3 for each part. Members play them right in HNub. Up to 15 MB each.</p>`+TRACKS.map(row).join(''),
   {wide:true,onSubmit:async(fd,f)=>{
-    const sh=gv(fd,'sheet');if(sh&&!okUrl(sh))throw{message:'The sheet music link must start with https://'};
-    const t={},drop=[];for(const [k] of TRACKS){const v=trackOf(tr[k]);if(v)t[k]=v}
-    const ups=TRACKS.map(([k])=>[k,fd.get('up_'+k)]).filter(([,f])=>f&&f.size);
-    for(const [k,f] of ups)if(f.size>15*1024*1024)throw{message:`The ${k} file is over 15 MB. Export it as an MP3 at a lower quality and try again.`};
-    for(const [k] of TRACKS)if(fd.get('rm_'+k)&&t[k]){drop.push(t[k].path);delete t[k]}
+    const sh=s.sheet||'';const KEYS=[...TRACKS,['_sheet','Sheet music']];
+    const t={},drop=[];for(const [k] of KEYS){const v=trackOf(tr[k]);if(v)t[k]=v}
+    const ups=KEYS.map(([k])=>[k,fd.get('up_'+k)]).filter(([,f])=>f&&f.size);
+    for(const [k,f] of ups)if(f.size>15*1024*1024)throw{message:k==='_sheet'?'The sheet music file is over 15 MB.':`The ${k} file is over 15 MB. Export it as an MP3 at a lower quality and try again.`};
+    for(const [k] of KEYS)if(fd.get('rm_'+k)&&t[k]){drop.push(t[k].path);delete t[k]}
     let n=0;for(const [k,file] of ups){$('#shok').textContent=`Uploading ${++n} of ${ups.length}…`;
-      const ext=(file.name.match(/\.(\w+)$/)||[,'mp3'])[1].toLowerCase(),path=`${me}/tracks/${uuid()}.${ext}`;
-      await run(sb.storage.from('photos').upload(path,file,{contentType:file.type||'audio/mpeg'}));if(t[k])drop.push(t[k].path);t[k]={path,name:file.name}}
+      const ext=(file.name.match(/\.(\w+)$/)||[,k==='_sheet'?'pdf':'mp3'])[1].toLowerCase(),path=`${me}/${k==='_sheet'?'sheets':'tracks'}/${uuid()}.${ext}`;
+      await run(sb.storage.from('photos').upload(path,file,{contentType:file.type||(k==='_sheet'?'application/pdf':'audio/mpeg')}));if(t[k])drop.push(t[k].path);t[k]={path,name:file.name,type:file.type||''}}
     await W('songs',sb.from('songs').upsert({id:s.id||uuid(),title:gv(fd,'title'),artist:gv(fd,'artist'),arranger:gv(fd,'arranger'),soloist:gv(fd,'soloist'),status:gv(fd,'status'),sheet:sh,notes:gv(fd,'notes'),tracks:t}).then(r=>{if(r.error&&/artist/.test(r.error.message))r.error={message:'Songs need a quick database update first: run song-update.sql in Supabase.'};return r}));
     if(drop.length)sb.storage.from('photos').remove(drop);
   },onDelete:s.id?async()=>{const paths=Object.values(tr).map(trackOf).filter(Boolean).map(x=>x.path);await W('songs',sb.from('songs').delete().eq('id',s.id));if(paths.length)sb.storage.from('photos').remove(paths)}:null});
@@ -652,6 +659,7 @@ document.addEventListener('click',async e=>{
   if(a==='songf'){songF=b.dataset.v;return render()}
   if(a==='photo')return photoSheet(find('photos'));
   if(a==='play')return playTrack(id,b.dataset.p);
+  if(a==='viewSheet')return viewSheet(find('songs'));
   if(a==='upload')return $('#pf').click();
   if(['addForm','editForm','addPoll','editPoll'].includes(a)&&!canLead()){toast('Only the President or Vice President can do that.');return}
   ({addEvent:()=>evSheet(),editEvent:()=>evSheet(find('events')),addSong:()=>songSheet(),editSong:()=>songSheet(find('songs')),addAnn:()=>annSheet(),editAnn:()=>annSheet(find('ann')),
