@@ -494,6 +494,23 @@ function evSheet(ev={}){
   {onSubmit:fd=>W('events',sb.from('events').upsert({id:ev.id||uuid(),title:gv(fd,'title'),type:gv(fd,'type'),date:gv(fd,'date'),start_t:gv(fd,'start'),end_t:gv(fd,'end'),loc:gv(fd,'loc'),notes:gv(fd,'notes')})),
    onDelete:ev.id?()=>W('events',sb.from('events').delete().eq('id',ev.id)):null});
 }
+/* ---------- audio compression (WAV/AIFF/big files -> MP3) ---------- */
+const needsMp3=f=>!/\.(mp3|m4a|aac)$/i.test(f.name)&&!/mpeg|mp4|aac/.test(f.type)||f.size>8*1024*1024;
+let lameP=null;
+const loadLame=()=>lameP||(lameP=new Promise((res,rej)=>{if(window.lamejs)return res(window.lamejs);const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';sc.onload=()=>window.lamejs?res(window.lamejs):rej({message:"The audio compressor didn't load."});sc.onerror=()=>{lameP=null;rej({message:"The audio compressor didn't load. Check your connection and try again."})};document.head.appendChild(sc)}));
+async function toMp3(file,onP){
+  const lame=await loadLame();onP(0);
+  const C=window.AudioContext||window.webkitAudioContext;const ctx=new C();
+  let buf;try{buf=await ctx.decodeAudioData(await file.arrayBuffer())}catch(e){throw{message:`${file.name} couldn't be read as audio. Try exporting it as an MP3.`}}finally{try{ctx.close()}catch(_){}}
+  const rate=buf.sampleRate,len=buf.length,chs=buf.numberOfChannels,mono=new Int16Array(len);
+  const data=[...Array(chs)].map((_,c)=>buf.getChannelData(c));
+  for(let i=0;i<len;i++){let v=0;for(let c=0;c<chs;c++)v+=data[c][i];v/=chs;mono[i]=v<-1?-32768:v>1?32767:v*32767}
+  const enc=new lame.Mp3Encoder(1,rate,128),out=[],B=1152;let t=performance.now();
+  for(let i=0;i<len;i+=B){const o=enc.encodeBuffer(mono.subarray(i,i+B));if(o.length)out.push(new Uint8Array(o));
+    if(performance.now()-t>40){onP(Math.round(i/len*100));await new Promise(r=>setTimeout(r));t=performance.now()}}
+  const f=enc.flush();if(f.length)out.push(new Uint8Array(f));onP(100);
+  return new File(out,file.name.replace(/\.\w+$/,'')+'.mp3',{type:'audio/mpeg'});
+}
 function songSheet(s={}){
   const tr=s.tracks||{},old=recs(s);
   const partSel=(name,v)=>`<select name="${name}" aria-label="Part" class="psel">${PARTOPTS.map(([k,l])=>`<option value="${esc(k)}" ${k===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
@@ -503,21 +520,24 @@ function songSheet(s={}){
   sheet(s.id?'Edit song':'Add song',fld('Title','title',s.title,'text','required')+fld('Originally performed by','artist',s.artist,'text','placeholder="e.g. Fleetwood Mac"')+`<div class="two">${fld('Arranger','arranger',s.arranger)}${fld('Soloist(s)','soloist',s.soloist)}</div>`+sel('Status','status',Object.entries(STAT),s.status||'learning')+
    `<p style="margin:16px 0 2px;font-weight:600">Sheet music</p><div class="trow"><span class="small mut tname" style="flex:1">${trackOf(tr._sheet)?esc(tr._sheet.name||'Uploaded'):'No sheet music yet'}</span><label class="ghost small" style="cursor:pointer">${trackOf(tr._sheet)?'Replace':'Upload PDF or image'}<input type="file" name="up__sheet" accept="application/pdf,image/*,.pdf" hidden></label>${trackOf(tr._sheet)?'<label class="chk small" style="margin:0"><input type="checkbox" name="rm__sheet">Remove</label>':''}</div>`+
    area('Notes','notes',s.notes)+
-   `<p style="margin:20px 0 2px;font-weight:600">Part recordings</p><p class="help" style="margin:0 0 6px">Add one recording per part and pick which part it is: Soprano, or Soprano 1 and 2, and so on. Members play them right in HNub. MP3s up to 15 MB each.</p>
+   `<p style="margin:20px 0 2px;font-weight:600">Part recordings</p><p class="help" style="margin:0 0 6px">Add one recording per part and pick which part it is: Soprano, or Soprano 1 and 2, and so on. Members play them right in HNub. WAVs and big files are compressed to MP3 automatically when you save.</p>
    <div id="recs">${old.map(oldRow).join('')}${old.length?'':newRow(n++)}</div><button type="button" class="ghost small" id="addrec" style="margin-top:10px">+ Add a recording</button>`,
   {wide:true,onSubmit:async(fd,f)=>{
     const drop=[],list=[],ups=[];
     for(const row of f.querySelectorAll('#recs .trow')){
       const i=row.querySelector('select').name.slice(5),part=row.querySelector('select').value,file=fd.get('up_'+i),path=row.dataset.path;
       if(path&&fd.get('rm_'+i)){drop.push(path);continue}
-      if(file&&file.size){if(file.size>15*1024*1024)throw{message:`The ${partName(part)} file is over 15 MB. Export it as an MP3 at a lower quality and try again.`};ups.push({part,file,old:path});continue}
+      if(file&&file.size){if(file.size>400*1024*1024)throw{message:`The ${partName(part)} file is too big to work with. Try a shorter or smaller export.`};ups.push({part,file,old:path});continue}
       if(path)list.push({part,path,name:(old.find(r=>r.path===path)||{}).name||''});
     }
     let sheetRec=trackOf(tr._sheet);const sf=fd.get('up__sheet');
     if(fd.get('rm__sheet')&&sheetRec){drop.push(sheetRec.path);sheetRec=null}
     if(sf&&sf.size&&sf.size>15*1024*1024)throw{message:'The sheet music file is over 15 MB.'};
     const total=ups.length+(sf&&sf.size?1:0);let k=0;
-    for(const u of ups){$('#shok').textContent=`Uploading ${++k} of ${total}…`;const ext=(u.file.name.match(/\.(\w+)$/)||[,'mp3'])[1].toLowerCase(),path=`${me}/tracks/${uuid()}.${ext}`;
+    for(const u of ups){const n=++k;
+      if(needsMp3(u.file)){u.file=await toMp3(u.file,p=>{$('#shok').textContent=`Compressing ${partName(u.part)} (${n} of ${total})… ${p}%`})}
+      if(u.file.size>15*1024*1024)throw{message:`The ${partName(u.part)} recording is still over 15 MB after compressing. Is it very long?`};
+      $('#shok').textContent=`Uploading ${n} of ${total}…`;const ext=(u.file.name.match(/\.(\w+)$/)||[,'mp3'])[1].toLowerCase(),path=`${me}/tracks/${uuid()}.${ext}`;
       await run(sb.storage.from('photos').upload(path,u.file,{contentType:u.file.type||'audio/mpeg'}));if(u.old)drop.push(u.old);list.push({part:u.part,path,name:u.file.name})}
     if(sf&&sf.size){$('#shok').textContent=`Uploading ${++k} of ${total}…`;const ext=(sf.name.match(/\.(\w+)$/)||[,'pdf'])[1].toLowerCase(),path=`${me}/sheets/${uuid()}.${ext}`;
       await run(sb.storage.from('photos').upload(path,sf,{contentType:sf.type||'application/pdf'}));if(sheetRec)drop.push(sheetRec.path);sheetRec={path,name:sf.name,type:sf.type||''}}
