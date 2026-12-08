@@ -42,7 +42,7 @@ function upcoming(){return S.events.filter(e=>e.date>=today()).sort((a,b)=>(a.da
 function counts(eid){const c={yes:0,maybe:0,no:0};for(const r of S.rsvps){const v=(r.e||{})[eid];if(v)c[v]++}return c}
 
 /* ---------- data ---------- */
-const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses','fun_days'];
+const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses','fun_days','fun_spins','icca'];
 async function run(p){const {error}=await p;if(error)throw error}
 async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='profiles')checkBirthdays();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
 async function W(t,p){await run(p);await load(t)}
@@ -84,7 +84,7 @@ function render(){
   if(out){drawHero(false);$('#view').innerHTML=authView();return}
   if(R.allowed&&!R.allowed.length){drawHero(false);$('#view').innerHTML=`<div class="auth"><img src="hn-mark.png" alt="" style="width:110px"><h1>Members only</h1><p class="mut">${esc(myEmail)} isn't on the Harmonic Notion list. Ask an officer to add you.</p><button class="ghost" data-act="signout">Sign out</button></div>`;return}
   const r=route();
-  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(r==='poll'?'when':r==='profile'&&curProfile!==me?'people':r)));
+  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(r==='poll'?'when':r==='icca'?'music':r==='profile'&&curProfile!==me?'people':r)));
   $('#setbtn').hidden=!isPrez;
   document.querySelectorAll('a[href="#profile"]:not(#tabs a)').forEach(x=>x.classList.toggle('on',r==='profile'&&curProfile===me));
   const attTab=document.querySelector('#tabs a[href="#attendance"]');if(attTab)attTab.hidden=!admin;
@@ -93,7 +93,7 @@ function render(){
   if(r==='attendance'&&!admin){if(R.allowed){location.replace('#home');return}$('#view').innerHTML='<p class="mut">Loading…</p>';return}
   if(funLocked()&&r!=='fun'){location.replace('#fun');return}
   document.body.classList.toggle('gated',funLocked());
-  const v={fun:vFun,conflicts:vConf,profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
+  const v={icca:vIcca,fun:vFun,conflicts:vConf,profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
   let top=status?`<div class="note">${esc(status)}</div>`:'';
   const mp=prof(me);if(r==='home'&&mp.id&&!mp.avatar&&!mp.nickname&&!mp.hometown)top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Add a profile picture and a few fun facts so the group can get to know you.</span><button class="btn" data-act="editMe">Set up my profile</button></div>`;
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
@@ -309,7 +309,7 @@ function installWall(){
 const funKey=()=>'hnub-fun-'+today();
 let funSeenMem='',funLoading=false,funErr='',spinning=false;
 const funSeen=()=>{if(funSeenMem===today())return true;try{return localStorage.getItem(funKey())==='1'}catch(e){return false}};
-const markFunSeen=()=>{funSeenMem=today();try{localStorage.setItem(funKey(),'1')}catch(e){}};
+const markFunSeen=()=>{funSeenMem=today();try{localStorage.setItem(funKey(),'1')}catch(e){};if(me&&sb)sb.from('fun_spins').upsert({day:today(),user_id:me},{onConflict:'day,user_id',ignoreDuplicates:true}).then(()=>load('fun_spins'))};
 const funToday=()=>(R.fun_days||[]).find(f=>f.day===today());
 const funLocked=()=>!!(me&&R.profiles&&R.allowed?.length&&!funSeen()&&!funErr);
 async function ensureFun(){
@@ -330,6 +330,17 @@ function wheelSVG(people){
       `<text x="${tx.toFixed(2)}" y="${ty.toFixed(2)}" transform="rotate(${(deg>90||deg<-90?deg+180:deg).toFixed(1)} ${tx.toFixed(2)} ${ty.toFixed(2)})" fill="${dark?'#09090b':'#f4f4f5'}" font-size="${n>14?10:n>9?12:14}" font-weight="700" text-anchor="middle" dominant-baseline="middle" font-family="Inter Tight,Inter,sans-serif">${esc(label.slice(0,12))}</text>`)});
   return `<svg viewBox="0 0 320 320" class="wsvg" aria-hidden="true"><g id="wrot" style="transform-origin:160px 160px">${parts.join('')}</g><circle cx="160" cy="160" r="26" fill="#09090b" stroke="#f4f4f5" stroke-width="3"/><text x="160" y="161" fill="#f4f4f5" font-size="13" font-weight="800" text-anchor="middle" dominant-baseline="middle" font-family="Inter Tight,sans-serif">HN</text></svg>`;
 }
+function spinActivity(){
+  const sp=R.fun_spins||[],t=today(),ppl=[...(R.profiles||[])].sort((a,b)=>nm(a.id).localeCompare(nm(b.id)));
+  const done=new Set(sp.filter(x=>x.day===t).map(x=>x.user_id)),yes=ppl.filter(p=>done.has(p.id)),no=ppl.filter(p=>!done.has(p.id));
+  const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-i);return ymd(d)});
+  const when=id=>{const r=sp.find(x=>x.day===t&&x.user_id===id);return r?.at?new Date(r.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''};
+  return `<section class="card act"><div class="row"><h2 style="flex:1">Spin activity</h2><span class="small mut">Only the President and VP see this</span></div>
+   <div class="small" style="margin:6px 0 10px"><b>${yes.length}</b> of ${ppl.length} have spun today</div>
+   <div class="actcols"><div><div class="small done" style="margin-bottom:4px">Spun today</div>${yes.length?yes.map(p=>`<div class="actrow">${avatar(p.id)}<span>${esc(nm(p.id))}</span><span class="small mut">${esc(when(p.id))}</span></div>`).join(''):'<p class="small mut">Nobody yet</p>'}</div>
+   <div><div class="small due" style="margin-bottom:4px">Hasn't spun yet</div>${no.length?no.map(p=>`<div class="actrow">${avatar(p.id)}<span>${esc(nm(p.id))}</span></div>`).join(''):'<p class="small mut">Everyone has spun!</p>'}</div></div>
+   <div class="small mut" style="margin-top:12px">Last 7 days: ${days.map(d=>`${esc(pDate(d).toLocaleDateString([],{weekday:'short'}))} ${sp.filter(x=>x.day===d).length}`).join(' · ')}</div></section>`;
+}
 function vFun(){
   ensureFun();
   const f=funToday(),people=[...(R.profiles||[])].sort((a,b)=>a.id.localeCompare(b.id));
@@ -341,6 +352,7 @@ function vFun(){
    <div class="funside">${funErr?`<div class="note">${esc(funErr)}</div>`:!f?`<p class="mut">Getting today's wheel ready…</p>`:''}
    ${f&&!seen?`<p class="whoq" style="margin:0 0 14px;font-size:17px">Who has to do today's task?</p><button class="btn big" data-act="spin" ${spinning?'disabled':''}>${spinning?'Spinning…':'Spin the wheel'}</button>`:''}
    <div id="funres">${result}</div></div></div>
+   ${lead?spinActivity():''}
    ${hist.length?`<section><h2 style="margin-bottom:10px">Earlier this week</h2>${hist.map(d=>`<div class="card row" style="flex-wrap:nowrap">${avatar(d.user_id)}<div style="flex:1"><div class="small mut">${esc(fmtDay(d.day))}</div><b>${esc(nm(d.user_id))}</b><div class="small" style="color:#d4d4d8">${esc(d.task)}</div></div></div>`).join('')}</section>`:''}
 `;
 }
@@ -360,6 +372,22 @@ function spinWheel(){
   g.style.transition='none';g.style.transform='rotate(0deg)';void g.getBoundingClientRect();
   g.style.transition=reduce?'none':'transform 5.2s cubic-bezier(.12,.68,.08,1)';g.style.transform=`rotate(${target}deg)`;
   setTimeout(()=>{spinning=false;markFunSeen();$('#funres')&&($('#funres').innerHTML=funResult(f));const btn=$('[data-act=spin].big');btn&&btn.remove();$('.whoq')?.remove();confetti(120)},reduce?50:5400);
+}
+/* ---------- emoji picker (every emoji, searchable) ---------- */
+let EMO=null,emoP=null;
+const ECATS=[[0,'😀','Smileys'],[1,'👋','People'],[3,'🐸','Animals'],[4,'🍕','Food'],[5,'🛴','Travel'],[6,'⚽','Activities'],[7,'💡','Objects'],[8,'💜','Symbols'],[9,'🏳️','Flags']];
+const loadEmoji=()=>emoP||(emoP=fetch('https://cdn.jsdelivr.net/npm/emojibase-data@16.0.3/en/compact.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{EMO=d.filter(e=>e.group!=null&&e.group!==2&&e.unicode).sort((a,b)=>(a.order||0)-(b.order||0)).map(e=>({u:e.unicode,g:e.group,k:((e.label||e.annotation||'')+' '+(e.tags||[]).join(' ')+' '+(e.shortcodes||[]).join(' ')).toLowerCase()}));return EMO}).catch(()=>{emoP=null;throw 0}));
+function emojiPicker(onPick){
+  let cat=0;const grid=$('#egrid'),q=$('#esearch'),cats=$('#ecats');if(!grid)return;
+  cats.innerHTML=ECATS.map(([g,e,l])=>`<button type="button" data-g="${g}" class="${g===cat?'on':''}" aria-label="${l}" title="${l}">${e}</button>`).join('');
+  const draw=()=>{if(!EMO)return;const t=q.value.trim().toLowerCase();
+    const list=t?EMO.filter(e=>t.split(/\s+/).every(w=>e.k.includes(w))).slice(0,240):EMO.filter(e=>e.g===cat);
+    grid.innerHTML=list.length?list.map(e=>`<button type="button" data-u="${esc(e.u)}" aria-label="${esc(e.k.split(' ').slice(0,3).join(' '))}">${esc(e.u)}</button>`).join(''):'<p class="help">No emoji match that. You can also type one into the box above.</p>';
+    cats.querySelectorAll('button').forEach(b=>b.classList.toggle('on',!t&&+b.dataset.g===cat))};
+  loadEmoji().then(draw).catch(()=>{grid.innerHTML='<p class="help">The emoji list didn\'t load. Type any emoji into the box above from your keyboard.</p>'});
+  q.addEventListener('input',draw);
+  cats.addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(!b)return;cat=+b.dataset.g;q.value='';draw();grid.scrollTop=0});
+  grid.addEventListener('click',e=>{const b=e.target.closest('[data-u]');if(!b)return;grid.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));b.classList.add('on');onPick(b.dataset.u)});
 }
 /* ---------- birthdays ---------- */
 const todayMD=()=>{const d=new Date();return `${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
@@ -395,13 +423,27 @@ function bdayBanner(){
   return (mine?`<section class="bday me"><button class="bdc" data-act="confetti" aria-label="More confetti">${avatar(me,'lg')}</button><div><div class="bk">TODAY IS YOUR DAY</div><h2>Happy birthday, ${esc((names[me]||'').split(' ')[0]||'friend')}!</h2><p>The whole group has been told. Tap your picture for more confetti.</p></div></section>`:'')+
    others.map(p=>`<section class="bday"><a href="#profile-${esc(p.id)}">${avatar(p.id,'lg')}</a><div><div class="bk">BIRTHDAY TODAY</div><h2>It's ${esc(nm(p.id))}'s birthday!</h2>${nick(p.id)}<p>Make sure to wish them a happy birthday.</p></div><button class="ghost" data-act="confetti">Celebrate</button></section>`).join('');
 }
+let evView='list',calMonth=null,calDay=null;
+try{evView=localStorage.getItem('hnub-evview')||'list'}catch(e){}
+function calHTML(){
+  const now=new Date();if(!calMonth)calMonth=new Date(now.getFullYear(),now.getMonth(),1);
+  const y=calMonth.getFullYear(),m=calMonth.getMonth(),first=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate(),t=today();
+  const byDay={};for(const e of S.events)(byDay[e.date]||(byDay[e.date]=[])).push(e);
+  Object.values(byDay).forEach(l=>l.sort((a,b)=>String(a.start||'').localeCompare(String(b.start||''))));
+  let g=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="cdw">${d}</div>`).join('')+'<div class="cday blank"></div>'.repeat(first);
+  for(let d=1;d<=n;d++){const k=ymd(new Date(y,m,d)),ev=byDay[k]||[];
+    g+=`<button class="cday ${k===t?'today':''} ${k===calDay?'sel':''} ${k<t?'past':''}" data-act="calDay" data-v="${k}" aria-label="${esc(fmtDay(k))}${ev.length?', '+ev.length+' event'+(ev.length>1?'s':''):''}"><span class="cn">${d}</span>${ev.slice(0,2).map(e=>`<span class="cev t-${esc(e.type)}">${esc(e.title)}</span>`).join('')}${ev.length>2?`<span class="cmore">+${ev.length-2}</span>`:''}<span class="cdots">${ev.slice(0,3).map(e=>`<i class="t-${esc(e.type)}"></i>`).join('')}</span></button>`}
+  const sel=calDay&&byDay[calDay]||[];
+  return `<div class="cal2"><div class="ch"><button class="ghost" data-act="calNav" data-v="-1" aria-label="Previous month">‹</button><b>${esc(calMonth.toLocaleDateString([],{month:'long',year:'numeric'}))}</b><button class="ghost" data-act="calNav" data-v="1" aria-label="Next month">›</button></div><div class="cgrid">${g}</div></div>
+   ${calDay?`<h3 style="margin:16px 0 10px">${esc(fmtDay(calDay))}</h3>${sel.length?sel.map(eventCard).join(''):empty('Nothing on this day.')}`:'<p class="small mut" style="margin-top:10px">Tap a day to see its events.</p>'}`;
+}
 function vHome(){
   const up=upcoming(),shown=showAllUp?up:up.slice(0,2);
   const todo=S.forms.filter(f=>!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>isOpenE(e)&&!(e.mode==='interest'&&(myDoc('cands').r||{})[e.id]));
   const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
-  return getAppCard(true)+bdayBanner()+`<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span>${addBtn('addEvent','Add event')}</div>
-  ${shown.length?shown.map(eventCard).join(''):empty('Nothing on the calendar yet.')}
-  ${up.length>2?`<button class="ghost" data-act="moreUp">${showAllUp?'Show fewer':`See all ${up.length} upcoming events`}</button>`:''}</section>
+  return getAppCard(true)+bdayBanner()+`<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span><span class="segv"><button data-act="evView" data-v="list" class="${evView==='list'?'on':''}">List</button><button data-act="evView" data-v="cal" class="${evView==='cal'?'on':''}">Calendar</button></span>${addBtn('addEvent','Add event')}</div>
+  ${evView==='cal'?calHTML():`${shown.length?shown.map(eventCard).join(''):empty('Nothing on the calendar yet.')}
+  ${up.length>2?`<button class="ghost" data-act="moreUp">${showAllUp?'Show fewer':`See all ${up.length} upcoming events`}</button>`:''}`}</section>
   <section style="margin-top:0"><h2 style="margin-bottom:14px">Your to-dos</h2>
   ${todo.map(f=>`<div class="card row"><div><b>${esc(f.title)}</b>${f.due?`<div class="small ${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</div>`:''}</div><span class="sp"></span><button class="btn" data-act="fill" data-id="${esc(f.id)}">Fill out</button></div>`).join('')}
   ${polls.map(p=>`<div class="card row"><div><b>${esc(p.title)}</b><div class="small mut">Mark when you're free</div></div><span class="sp"></span><a class="btn" href="#poll-${esc(p.id)}">Add times</a></div>`).join('')}
@@ -425,8 +467,43 @@ function vAtt(){
     return `<div class="card row"><div><span class="tag t-${esc(e.type)}">${esc(TYPES[e.type]||'Event')}</span><b style="display:block">${esc(e.title)}</b><div class="small mut">${esc(fmtDay(e.date))}${admin?` · ${t.p} present · ${t.l} late · ${t.x} excused · ${t.a} absent`:mine?' · You: '+esc(Object.fromEntries(ATT)[mine]):''}</div></div><span class="sp"></span>${lead?`<button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">${t.p+t.l+t.x+t.a?'Edit attendance':'Take attendance'}</button>`:''}</div>`}).join(''):empty('Rehearsals show up here on the day they happen.')}</section>`;
   return out;
 }
+const fmtDur=s=>`${Math.floor((s||0)/60)}:${String((s||0)%60).padStart(2,'0')}`;
+const parseDur=t=>{t=String(t||'').trim();if(!t)return 0;const m=/^(\d+):(\d{1,2})$/.exec(t);if(m)return +m[1]*60+ +m[2];const n=parseFloat(t);return isNaN(n)?NaN:Math.round(n*60)};
+const iccaData=()=>{const r=(R.icca||[]).find(x=>x.id===1)?.data||{};return {comp:r.comp||{},limit:r.limit||720,set:(r.set||[]).filter(x=>x)}};
+async function saveIcca(d){await W('icca',sb.from('icca').upsert({id:1,data:d}).then(r=>{if(r.error&&/icca/.test(r.error.message))r.error={message:'The ICCA section needs a quick database update first: run overnight-update.sql in Supabase.'};return r}))}
+const musicTabs=on=>`<div class="subtabs"><a href="#music" class="${on==='rep'?'on':''}">Repertoire</a><a href="#icca" class="${on==='icca'?'on':''}">ICCA</a></div>`;
+function vIcca(){
+  const d=iccaData(),c=d.comp,tot=d.set.reduce((t,x)=>t+(x.dur||0),0),pct=Math.min(100,tot/d.limit*100),over=tot>d.limit;
+  const songOf=id=>S.songs.find(x=>x.id===id);
+  return head('Music')+musicTabs('icca')+`<section class="card icca"><div class="row"><div style="flex:1;min-width:220px"><div class="small mut">ICCA</div><h2>${esc(c.name||'Our ICCA set')}</h2>
+    <div class="meta">${[c.date?fmtDay(c.date):'',c.round,c.venue].filter(Boolean).map(esc).join(' · ')||'Add the competition date, round and venue.'}</div>${c.notes?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(c.notes)}</p>`:''}</div>
+    ${core?'<button class="ghost" data-act="iccaEdit">Edit details</button>':''}</div>
+    <div class="tbar"><div class="row small"><b>Set time ${fmtDur(tot)}</b><span class="sp"></span><span class="${over?'due':'mut'}">${over?`${fmtDur(tot-d.limit)} over the ${fmtDur(d.limit)} limit`:`${fmtDur(d.limit-tot)} left of ${fmtDur(d.limit)}`}</span></div><div class="bar" style="height:8px;margin-top:6px"><i style="width:${pct}%;${over?'background:var(--bad)':''}"></i></div></div></section>
+   <section><div class="hd"><h2>Set list</h2><span class="sp"></span>${core?'<button class="ghost" data-act="iccaAdd">+ Add song</button>':''}</div>
+   ${d.set.length?`<ol class="setl">${d.set.map((x,i)=>{const sg=songOf(x.song_id),rl=sg?recs(sg):[],full=rl.find(r=>r.part==='Full');
+     return `<li><span class="sn">${i+1}</span><div style="flex:1;min-width:0"><div class="row" style="gap:8px">${x.label?`<span class="tag">${esc(x.label)}</span>`:''}<b>${esc(sg?.title||x.title||'A removed song')}</b><span class="small mut">${fmtDur(x.dur)}</span></div>
+      ${sg?.soloist?`<div class="small mut">Solo: ${esc(sg.soloist)}</div>`:''}${x.notes?`<div class="small" style="color:#d4d4d8;white-space:pre-wrap;margin-top:2px">${esc(x.notes)}</div>`:''}
+      ${sg?`<div class="tracks" style="margin-top:8px">${full?`<button class="trk ${now.path===full.path?'on':''}" data-act="play" data-id="${esc(sg.id)}" data-p="${esc(full.path)}"><span class="pi">▶</span>Full mix</button>`:''}${trackOf((sg.tracks||{})._sheet)||rl.length?`<button class="ghost small" data-act="viewSheet" data-id="${esc(sg.id)}">${trackOf((sg.tracks||{})._sheet)?'Sheet music':'Part recordings'}</button>`:''}</div>`:''}</div>
+      ${core?`<div class="mv"><button class="ghost small" data-act="iccaMove" data-i="${i}" data-v="-1" ${i?'':'disabled'} aria-label="Move up">↑</button><button class="ghost small" data-act="iccaMove" data-i="${i}" data-v="1" ${i<d.set.length-1?'':'disabled'} aria-label="Move down">↓</button><button class="link small" data-act="iccaSong" data-i="${i}">Edit</button></div>`:''}</li>`}).join('')}</ol>`:empty(core?'Add songs from the repertoire to build the set.':'The ICCA set hasn\'t been picked yet.')}</section>`;
+}
+function iccaInfoSheet(){
+  const d=iccaData(),c=d.comp;
+  sheet('ICCA details',fld('Competition','name',c.name,'text','placeholder="ICCA South Quarterfinal"')+`<div class="two">${fld('Date','date',c.date,'date')}${fld('Round','round',c.round,'text','placeholder="Quarterfinal"')}</div>`+fld('Venue','venue',c.venue)+fld('Time limit (minutes:seconds)','limit',fmtDur(d.limit),'text','placeholder="12:00"')+area('Notes','notes',c.notes,'placeholder="Call time, costume, judging criteria, choreo notes…"'),
+  {onSubmit:async fd=>{const lim=parseDur(gv(fd,'limit'));if(!lim||isNaN(lim))throw{message:'Enter the time limit like 12:00.'};
+    await saveIcca({...d,limit:lim,comp:{name:gv(fd,'name'),date:gv(fd,'date'),round:gv(fd,'round'),venue:gv(fd,'venue'),notes:gv(fd,'notes')}})}});
+}
+function iccaSongSheet(i){
+  const d=iccaData(),x=i!=null?d.set[i]:{};
+  if(!S.songs.length){toast('Add songs to the repertoire first.');return}
+  const opts=[...S.songs].sort((a,b)=>String(a.title).localeCompare(String(b.title))).map(s=>[s.id,s.title+(s.artist?' · '+s.artist:'')]);
+  sheet(i!=null?'Edit set song':'Add to the ICCA set',sel('Song','song',opts,x.song_id||opts[0][0])+`<div class="two">${fld('Length (m:ss)','dur',x.dur?fmtDur(x.dur):'','text','required placeholder="3:45"')}${fld('Label (optional)','label',x.label,'text','placeholder="Opener, Ballad, Closer…"')}</div>`+area('Notes','notes',x.notes,'placeholder="Transitions, choreo, who gives the pitch…"'),
+  {onSubmit:async fd=>{const dur=parseDur(gv(fd,'dur'));if(!dur||isNaN(dur))throw{message:'Enter the length like 3:45.'};
+    const row={song_id:gv(fd,'song'),dur,label:gv(fd,'label'),notes:gv(fd,'notes')};const set=[...d.set];if(i!=null)set[i]=row;else set.push(row);await saveIcca({...d,set})},
+   onDelete:i!=null?()=>{const set=[...d.set];set.splice(i,1);return saveIcca({...d,set})}:null});
+  if(i!=null)$('#shdel').textContent='Remove from set';
+}
 function vMusic(){
-  return head('Repertoire',addBtn('addSong','Add song'))+`<input class="search" id="songq" type="search" placeholder="Search songs, artists, arrangers" value="${esc(songQ)}" aria-label="Search songs">
+  return head('Music',addBtn('addSong','Add song'))+musicTabs('rep')+`<input class="search" id="songq" type="search" placeholder="Search songs, artists, arrangers" value="${esc(songQ)}" aria-label="Search songs">
   <div class="chips">${[['all','All'],...Object.entries(STAT)].map(([k,l])=>`<button data-act="songf" data-v="${k}" class="${songF===k?'on':''}">${esc(l)}</button>`).join('')}</div><div id="songlist"></div>`;
 }
 const TRACKS=[['Full','Full mix'],...PARTS,['Solo','Solo']];
@@ -524,7 +601,7 @@ function vProfile(){
   if(!p.id)return `<a href="#people" class="link">← People</a>`+empty(R.profiles?'That profile wasn\'t found.':'Loading…');
   const mine=id===me,t=[...new Set([titleOf(id),p.role].filter(Boolean).map(x=>x.trim()))].join(' · ');
   const ig=instaOk(p.insta)?p.insta:'';
-  const facts=[['Hometown',p.hometown],['Grade',p.grade],['In HN since',p.hn_since],['Birthday',fmtBday(p.birthday)],['Favorite song',p.fav_song],['Favorite Broadway musical',p.fav_musical],['T-shirt size',p.shirt],['Instagram',ig?`<a href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">@${esc(ig)}</a>`:'',1],['Email',p.email],['Phone',p.phone]].filter(f=>f[1]);
+  const facts=[['Hometown',p.hometown],['Grade',p.grade],['In HN since',p.hn_since],['Birthday',fmtBday(p.birthday)],['Favorite HN song',p.fav_song],['Favorite Broadway musical',p.fav_musical],['Instagram',ig?`<a href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">@${esc(ig)}</a>`:'',1],['Email',p.email],['Phone',p.phone]].filter(f=>f[1]);
   return `${mine?'':'<a href="#people" class="link">← People</a>'}<section class="phead">${avatar(id,'xl')}<div><h1>${esc(nm(id))}</h1>${nick(id)}${t?`<div style="color:var(--cy);font-weight:600;margin-top:8px">${esc(t)}</div>`:''}</div><span class="sp"></span>${mine?'<button class="btn" data-act="editMe">Edit profile</button>':''}</section>
   ${mine?notifCard():''}
   ${p.fun_fact?`<div class="card funfact"><div class="small mut">Fun fact</div><p>${esc(p.fun_fact)}</p></div>`:''}
@@ -913,13 +990,13 @@ async function squareAvatar(f){
 function meSheet(){
   const p=prof(me),[bm,bd]=(p.birthday||'-').split('-');
   const opt=(l)=>[['',l],];
-  sheet('Edit profile',`<div class="avedit">${avatar(me,'lg')}<button type="button" class="ghost" id="avbtn">Choose profile picture</button><input type="file" name="avatar" accept="image/*" hidden></div>`+
+  sheet('Edit profile',fld('Your name','name',p.name||names[me]||'','text','required maxlength="60" placeholder="What the group calls you"')+`<p class="help" style="margin:4px 0 10px">Go by something different? Change it here (e.g. Leon → Leo).</p><div class="avedit">${avatar(me,'lg')}<button type="button" class="ghost" id="avbtn">Choose profile picture</button><input type="file" name="avatar" accept="image/*" hidden></div>`+
    `<div class="nickrow">${fld('Fuck fuck name','nickname',p.nickname,'text','maxlength="40" placeholder="Shows in a bubble under your name"')}${fld('Emoji','nick_emoji',p.nick_emoji,'text','maxlength="16" placeholder="🦆" inputmode="text" autocomplete="off"')}</div>
-   <div class="epick"><emoji-picker class="dark"></emoji-picker><p class="help" id="epfb" hidden>The emoji list didn't load. Type any emoji into the box from your keyboard instead.</p></div>`+
+   <div class="epick" id="epick"><input class="esearch" id="esearch" type="search" placeholder="Search emoji (scooter, frog, crown…)" aria-label="Search emoji"><div class="ecats" id="ecats"></div><div class="egrid" id="egrid"><p class="help">Loading emoji…</p></div></div>`+
    `<div class="two">${fld('Hometown','hometown',p.hometown,'text','placeholder="Nashville, TN"')}${sel('Grade','grade',[['','Choose…'],...['First-year','Sophomore','Junior','Senior','Grad student'].map(g=>[g,g])],p.grade||'')}</div>`+
-   `<div class="two">${sel('In HN since','hn_since',[['','Choose…'],...hnTerms().map(t=>[t,t])],p.hn_since||'')}${sel('T-shirt size','shirt',[['','Choose…'],...['XS','S','M','L','XL','XXL'].map(x=>[x,x])],p.shirt||'')}</div>`+
+   `<div class="two">${sel('In HN since','hn_since',[['','Choose…'],...hnTerms().map(t=>[t,t])],p.hn_since||'')}<div></div></div>`+
    `<div class="two">${sel('Birthday month','bm',[['','Month'],...MONTHS.map((m,i)=>[String(i+1).padStart(2,'0'),m])],bm||'')}${sel('Birthday day','bd',[['','Day'],...Array.from({length:31},(_,i)=>[String(i+1).padStart(2,'0'),String(i+1)])],bd||'')}</div>`+
-   fld('Favorite song','fav_song',p.fav_song)+fld('Favorite Broadway musical','fav_musical',p.fav_musical)+
+   `<label class="f">Favorite HN song<input name="fav_song" value="${esc(p.fav_song||'')}" list="hnsongs" placeholder="Pick from our songs or type one"></label><datalist id="hnsongs">${[...S.songs].sort((a,b)=>String(a.title).localeCompare(String(b.title))).map(x=>`<option value="${esc(x.title)}">`).join('')}</datalist>`+fld('Favorite Broadway musical','fav_musical',p.fav_musical)+
    fld('Instagram handle','insta',p.insta?'@'+p.insta:'','text','placeholder="@yourhandle" autocapitalize="off"')+area('Fun fact','fun_fact',p.fun_fact,'style="min-height:70px"')+
    fld('Role in the group','role',p.role,'text','placeholder="Optional, e.g. social chair"')+fld('Phone','phone',p.phone,'tel')+`<p class="help">Everything here is visible to the group.</p>`,
   {onSubmit:async fd=>{
@@ -927,7 +1004,7 @@ function meSheet(){
     if(ig&&!instaOk(ig))throw{message:'That Instagram handle has characters Instagram doesn\'t allow.'};
     const m=gv(fd,'bm'),d=gv(fd,'bd');if(!!m!==!!d)throw{message:'Pick both a birthday month and day, or neither.'};
     const em=firstEmoji(gv(fd,'nick_emoji'));if(gv(fd,'nick_emoji')&&!em)throw{message:'The emoji box needs an emoji, not letters.'};
-    const row={nick_emoji:em,nickname:gv(fd,'nickname'),hometown:gv(fd,'hometown'),grade:gv(fd,'grade'),hn_since:gv(fd,'hn_since'),shirt:gv(fd,'shirt'),birthday:m?`${m}-${d}`:'',fav_song:gv(fd,'fav_song'),fav_musical:gv(fd,'fav_musical'),insta:ig,fun_fact:gv(fd,'fun_fact'),role:gv(fd,'role'),phone:gv(fd,'phone')};
+    const row={nick_emoji:em,nickname:gv(fd,'nickname'),hometown:gv(fd,'hometown'),grade:gv(fd,'grade'),hn_since:gv(fd,'hn_since'),name:gv(fd,'name'),birthday:m?`${m}-${d}`:'',fav_song:gv(fd,'fav_song'),fav_musical:gv(fd,'fav_musical'),insta:ig,fun_fact:gv(fd,'fun_fact'),role:gv(fd,'role'),phone:gv(fd,'phone')};
     const f=fd.get('avatar');
     if(f&&f.size){$('#shok').textContent='Uploading picture…';const b=await squareAvatar(f);const path=`${me}/avatar-${uuid()}.jpg`;
       await run(sb.storage.from('photos').upload(path,b,{contentType:'image/jpeg'}));row.avatar=path;if(p.avatar)sb.storage.from('photos').remove([p.avatar])}
@@ -935,8 +1012,7 @@ function meSheet(){
     if(error)throw /column/i.test(error.message)?{message:'Profiles need a quick database update first. Ask Cameron to run profile-update.sql.'}:error;
     await load('profiles');
   }});
-  const ep=$('#shf emoji-picker');ep.addEventListener('emoji-click',e=>{const u=e.detail?.unicode;if(u)$('#shf [name=nick_emoji]').value=u});
-  setTimeout(()=>{if(!customElements.get('emoji-picker')&&$('#epfb')){$('#epfb').hidden=false;ep.remove()}},4000);
+  emojiPicker(u=>{$('#shf [name=nick_emoji]').value=u;shDirty=true});
   const avIn=$('#shf [name=avatar]');
   $('#avbtn').onclick=()=>{const g=document.createElement('div');g.className='guide';g.innerHTML=`<div class="gbox" role="dialog" aria-modal="true" aria-labelledby="gt"><h3 id="gt">Picture guidelines</h3><p>This should <b>not</b> be a “good” picture of you. Make it fun, weird, and flirty — that’s what HN is all about!</p><div class="row" style="justify-content:flex-end"><button type="button" class="ghost" data-g="no">Cancel</button><button type="button" class="btn" data-g="ok">Got it, pick a photo</button></div></div>`;
     $('#shf').appendChild(g);g.querySelector('[data-g=ok]').focus();
@@ -946,7 +1022,7 @@ function meSheet(){
 const TITLES=['President','Vice President','Music Director','Treasurer','PR Chair','Choreographer'];
 function setSheet(){
   if(!isPrez){toast('Only the President can change officers.');return}
-  const al=[...(R.allowed||[])].sort((a,b)=>a.name.localeCompare(b.name));
+  const pnm=em=>((R.profiles||[]).find(p=>p.email===em)||{}).name;const al=[...(R.allowed||[])].map(a=>({...a,name:pnm(a.email)||a.name})).sort((a,b)=>a.name.localeCompare(b.name));
   sheet('Officers & leadership',`<p class="help" style="margin-top:0">Anyone with a title other than Member is on the board: they can post events, songs and announcements, see attendance, form responses and conflict requests, and edit the Family Tree. The President and VP also edit or delete announcements and answers, take attendance, and launch forms and Find A Time polls. The President, VP and Music Director answer questions and approve or deny conflicts. Only the President changes this list and runs elections.</p>`+
    `<div style="overflow-x:auto"><table><thead><tr><th>Member</th><th>Title</th></tr></thead><tbody>${al.map((a,i)=>`<tr><td style="overflow-wrap:anywhere">${esc(a.name)}<div class="small mut">${esc(a.email)}</div></td><td><select name="t${i}" aria-label="Title for ${esc(a.name)}" style="padding:8px;border-radius:8px;background:var(--bg);border:1px solid var(--line);min-width:128px;max-width:100%">${[['','Member'],...TITLES.map(t=>[t,t])].map(([k,l])=>`<option value="${esc(k)}" ${(a.title||'')===k?'selected':''}>${esc(l)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`,
   {wide:true,onSubmit:async fd=>{
@@ -1012,6 +1088,13 @@ document.addEventListener('click',async e=>{
   if(a==='play')return playTrack(id,b.dataset.p);
   if(a==='addConf')return confSheet();
   if(a==='confetti')return confetti(160);
+  if(a==='evView'){evView=b.dataset.v;try{localStorage.setItem('hnub-evview',evView)}catch(_){}return render()}
+  if(a==='calNav'){calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+ +b.dataset.v,1);return render()}
+  if(a==='calDay'){calDay=calDay===b.dataset.v?null:b.dataset.v;return render()}
+  if(a==='iccaEdit')return iccaInfoSheet();
+  if(a==='iccaAdd')return iccaSongSheet();
+  if(a==='iccaSong')return iccaSongSheet(+b.dataset.i);
+  if(a==='iccaMove'){const d=iccaData(),i=+b.dataset.i,j=i+ +b.dataset.v;if(j<0||j>=d.set.length)return;[d.set[i],d.set[j]]=[d.set[j],d.set[i]];try{await saveIcca(d)}catch(err){toast(errMsg(err))}return}
   if(a==='spin')return spinWheel();
   if(a==='funDone'){markFunSeen();document.body.classList.remove('gated');location.hash='home';return}
   if(a==='pushOn')return pushOn(b);
