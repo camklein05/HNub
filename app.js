@@ -239,7 +239,7 @@ function eventCard(ev){
 }
 function vHome(){
   const up=upcoming(),shown=showAllUp?up:up.slice(0,2);
-  const todo=S.forms.filter(f=>!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>e.open);
+  const todo=S.forms.filter(f=>!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>isOpenE(e)&&!(e.mode==='interest'&&(myDoc('cands').r||{})[e.id]));
   const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
   return `<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span>${addBtn('addEvent','Add event')}</div>
   ${shown.length?shown.map(eventCard).join(''):empty('Nothing on the calendar yet.')}
@@ -247,7 +247,7 @@ function vHome(){
   <section style="margin-top:0"><h2 style="margin-bottom:14px">Your to-dos</h2>
   ${todo.map(f=>`<div class="card row"><div><b>${esc(f.title)}</b>${f.due?`<div class="small ${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</div>`:''}</div><span class="sp"></span><button class="btn" data-act="fill" data-id="${esc(f.id)}">Fill out</button></div>`).join('')}
   ${polls.map(p=>`<div class="card row"><div><b>${esc(p.title)}</b><div class="small mut">Mark when you're free</div></div><span class="sp"></span><a class="btn" href="#poll-${esc(p.id)}">Add times</a></div>`).join('')}
-  ${els.map(e=>`<div class="card row"><div><b>Election: ${esc(e.position)}</b><div class="small mut">Watch the speeches</div></div><span class="sp"></span><a class="ghost" href="#elections">Open</a></div>`).join('')}
+  ${els.map(e=>`<div class="card row"><div><b>Election: ${esc(e.position)}</b><div class="small mut">${e.mode==='interest'?'Sign up if interested':'Watch the speeches'}${e.deadline?' · by '+esc(fmtDeadline(e.deadline)):''}</div></div><span class="sp"></span><a class="ghost" href="#elections">${e.mode==='interest'?'Sign up':'Open'}</a></div>`).join('')}
   ${lead?S.events.filter(e=>e.date===today()&&isReh(e)).map(e=>`<div class="card row" style="border-color:var(--cy)"><div><b>Take attendance</b><div class="small mut">${esc(e.title)} today${e.start?' · '+esc(fmtHM(e.start)):''}</div></div><span class="sp"></span><button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">Open</button></div>`).join(''):''}
   ${admin&&S.conf.some(c=>c.status==='pending')?`<div class="card row"><div><b>Conflict requests</b><div class="small mut">${S.conf.filter(c=>c.status==='pending').length} waiting for review</div></div><span class="sp"></span><a class="btn" href="#conflicts">Review</a></div>`:''}
   ${!todo.length&&!polls.length&&!els.length&&!(admin&&S.conf.some(c=>c.status==='pending'))?empty("You're all caught up."):''}
@@ -464,16 +464,19 @@ function vForms(){
   ${f.desc?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(f.desc)}</p>`:''}
   ${admin||canLead()?`<div class="row">${admin?`<button class="link" data-act="resp" data-id="${esc(f.id)}">Responses (${n}/${S.members.length})</button>`:''}${canLead()?`<button class="link" data-act="editForm" data-id="${esc(f.id)}">Edit</button>`:''}</div>`:''}</article>`}).join(''):empty('No forms right now.'));
 }
+const isOpenE=e=>!!e.open&&(!e.deadline||new Date(e.deadline)>new Date());
+const fmtDeadline=d=>{const x=new Date(d);return x.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+' at '+x.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})};
 function vElect(){
   const run_=id=>S.cands.filter(c=>(c.r||{})[id]).map(c=>({uid:c.id,...c.r[id]})).sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
   const card=e=>{const cs=run_(e.id),mine=cs.find(c=>c.uid===me),interest=e.mode==='interest';
-    const btn=e.open?(interest?`<button class="${mine?'ghost':'btn'}" data-act="signup" data-id="${esc(e.id)}">${mine?'Remove my name':'Add my name'}</button>`:`<button class="${mine?'ghost':'btn'}" data-act="run" data-id="${esc(e.id)}">${mine?'Edit my submission':'Submit a video'}</button>`):'';
+    const btn=isOpenE(e)?(interest?`<button class="${mine?'ghost':'btn'}" data-act="signup" data-id="${esc(e.id)}">${mine?'Remove my name':'Add my name'}</button>`:`<button class="${mine?'ghost':'btn'}" data-act="run" data-id="${esc(e.id)}">${mine?'Edit my submission':'Submit a video'}</button>`):'';
     const rm=c=>isPrez&&c.uid!==me?`<button class="link small danger" data-act="dropCand" data-id="${esc(e.id)}" data-u="${esc(c.uid)}">Remove</button>`:'';
     const list=interest
       ?(cs.length?`<ol class="signup">${cs.map(c=>`<li><span class="row" style="flex-wrap:nowrap;gap:10px">${avatar(c.uid)}<span><b>${esc(nm(c.uid))}</b>${nick(c.uid)?' '+nick(c.uid):''}</span></span>${rm(c)}</li>`).join('')}</ol>`:`<p class="mut small">Nobody has signed up yet.</p>`)
       :(cs.length?`<div class="cands">${cs.map(c=>`<div class="cand"><div class="row" style="flex-wrap:nowrap">${avatar(c.uid)}<div><b>${esc(nm(c.uid))}</b>${nick(c.uid)?'<br>'+nick(c.uid):''}</div></div>${okUrl(c.link)?`<div><a class="btn" style="margin-top:8px" href="${esc(c.link)}" target="_blank" rel="noopener">▶ Watch speech</a></div>`:''}${c.statement?`<p>${esc(c.statement)}</p>`:''}${!okUrl(c.link)&&!c.statement?'<p class="mut small">No video yet.</p>':''}${rm(c)}</div>`).join('')}</div>`:`<p class="mut small">No submissions yet.</p>`);
-    return `<section class="card"><div class="row"><div><span class="tag ${e.open?'t-gig':''}">${e.open?'Open':'Closed'}</span> <span class="tag">${interest?'Interest sign-up':'Video submissions'}</span><h2>${esc(e.position)}</h2></div><span class="sp"></span>${btn}${isPrez?`<button class="link" data-act="editElection" data-id="${esc(e.id)}">Edit</button>`:''}</div>
+    return `<section class="card"><div class="row"><div><span class="tag ${isOpenE(e)?'t-gig':''}">${isOpenE(e)?'Open':'Closed'}</span> <span class="tag">${interest?'Interest sign-up':'Video submissions'}</span><h2>${esc(e.position)}</h2></div><span class="sp"></span>${btn}${isPrez?`<button class="link" data-act="editElection" data-id="${esc(e.id)}">Edit</button>`:''}</div>
     ${e.desc?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(e.desc)}</p>`:''}
+    ${e.deadline?`<div class="small" style="margin-top:8px;color:${isOpenE(e)?'var(--warn)':'var(--mut)'}">${isOpenE(e)?(interest?'Sign-ups close ':'Submissions close '):'Closed '}${esc(fmtDeadline(e.deadline))}</div>`:''}
     <div class="small mut" style="margin:12px 0 4px">${cs.length} ${interest?'signed up':'submitted'}</div>${list}</section>`};
   return head('Elections',isPrez?'<button class="ghost" data-act="addElection">+ Open a position</button>':'')+
    (S.elections.length?[...S.elections].sort((a,b)=>(b.open?1:0)-(a.open?1:0)||String(b.created_at||'').localeCompare(String(a.created_at||''))).map(card).join(''):empty('No positions are open right now.'));
@@ -698,8 +701,9 @@ function elSheet(e={}){
    `<p style="margin:16px 0 6px;font-weight:600">How should people put themselves forward?</p>
    <label class="fo"><input type="radio" name="mode" value="interest" ${mode==='interest'?'checked':''}><span><b>Interest sign-up sheet</b><span class="small mut" style="display:block">Members tap to add their name to a list everyone can see.</span></span></label>
    <label class="fo"><input type="radio" name="mode" value="video" ${mode==='video'?'checked':''}><span><b>Open video submissions</b><span class="small mut" style="display:block">Candidates post a link to a speech video, plus a written statement.</span></span></label>`+
+   (()=>{const d=e.deadline?new Date(e.deadline):null;return `<div class="two">${fld('Deadline (optional)','dl_d',d?ymd(d):'','date')}${fld('Time','dl_t',d?`${pad(d.getHours())}:${pad(d.getMinutes())}`:'23:59','time')}</div><p class="help">After the deadline, sign-ups close and it leaves everyone's Home to-dos.</p>`})()+
    chk('Open (members can sign up / submit)','open',e.id?e.open:true)+(e.id?'<p class="help">Switching type keeps everyone already on the list.</p>':''),
-  {onSubmit:fd=>W('elections',sb.from('elections').upsert({id:e.id||uuid(),position:gv(fd,'position'),descr:gv(fd,'desc'),mode:gv(fd,'mode')||'interest',open:!!fd.get('open')}).then(r=>{if(r.error&&/mode/.test(r.error.message))r.error={message:'Elections need a quick database update first: run elections-update.sql in Supabase.'};return r})),
+  {onSubmit:fd=>W('elections',sb.from('elections').upsert({id:e.id||uuid(),position:gv(fd,'position'),descr:gv(fd,'desc'),mode:gv(fd,'mode')||'interest',open:!!fd.get('open'),deadline:gv(fd,'dl_d')?new Date(`${gv(fd,'dl_d')}T${gv(fd,'dl_t')||'23:59'}`).toISOString():null}).then(r=>{if(r.error&&/mode|deadline/.test(r.error.message))r.error={message:'Elections need a quick database update first: run elections-update.sql in Supabase.'};return r})),
    onDelete:e.id?()=>W('elections',sb.from('elections').delete().eq('id',e.id)):null});
 }
 function runSheet(e){
