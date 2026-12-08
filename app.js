@@ -473,35 +473,24 @@ const iccaData=()=>{const r=(R.icca||[]).find(x=>x.id===1)?.data||{};return {com
 async function saveIcca(d){await W('icca',sb.from('icca').upsert({id:1,data:d}).then(r=>{if(r.error&&/icca/.test(r.error.message))r.error={message:'The ICCA section needs a quick database update first: run overnight-update.sql in Supabase.'};return r}))}
 const musicTabs=on=>`<div class="subtabs"><a href="#music" class="${on==='rep'?'on':''}">Repertoire</a><a href="#icca" class="${on==='icca'?'on':''}">ICCA</a></div>`;
 function vIcca(){
-  const d=iccaData(),c=d.comp,tot=d.set.reduce((t,x)=>t+(x.dur||0),0),pct=Math.min(100,tot/d.limit*100),over=tot>d.limit;
-  const songOf=id=>S.songs.find(x=>x.id===id);
-  return head('Music')+musicTabs('icca')+`<section class="card icca"><div class="row"><div style="flex:1;min-width:220px"><div class="small mut">ICCA</div><h2>${esc(c.name||'Our ICCA set')}</h2>
-    <div class="meta">${[c.date?fmtDay(c.date):'',c.round,c.venue].filter(Boolean).map(esc).join(' · ')||'Add the competition date, round and venue.'}</div>${c.notes?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(c.notes)}</p>`:''}</div>
-    ${core?'<button class="ghost" data-act="iccaEdit">Edit details</button>':''}</div>
-    <div class="tbar"><div class="row small"><b>Set time ${fmtDur(tot)}</b><span class="sp"></span><span class="${over?'due':'mut'}">${over?`${fmtDur(tot-d.limit)} over the ${fmtDur(d.limit)} limit`:`${fmtDur(d.limit-tot)} left of ${fmtDur(d.limit)}`}</span></div><div class="bar" style="height:8px;margin-top:6px"><i style="width:${pct}%;${over?'background:var(--bad)':''}"></i></div></div></section>
-   <section><div class="hd"><h2>Set list</h2><span class="sp"></span>${core?'<button class="ghost" data-act="iccaAdd">+ Add song</button>':''}</div>
-   ${d.set.length?`<ol class="setl">${d.set.map((x,i)=>{const sg=songOf(x.song_id),rl=sg?recs(sg):[],full=rl.find(r=>r.part==='Full');
-     return `<li><span class="sn">${i+1}</span><div style="flex:1;min-width:0"><div class="row" style="gap:8px">${x.label?`<span class="tag">${esc(x.label)}</span>`:''}<b>${esc(sg?.title||x.title||'A removed song')}</b><span class="small mut">${fmtDur(x.dur)}</span></div>
-      ${sg?.soloist?`<div class="small mut">Solo: ${esc(sg.soloist)}</div>`:''}${x.notes?`<div class="small" style="color:#d4d4d8;white-space:pre-wrap;margin-top:2px">${esc(x.notes)}</div>`:''}
-      ${sg?`<div class="tracks" style="margin-top:8px">${full?`<button class="trk ${now.path===full.path?'on':''}" data-act="play" data-id="${esc(sg.id)}" data-p="${esc(full.path)}"><span class="pi">▶</span>Full mix</button>`:''}${trackOf((sg.tracks||{})._sheet)||rl.length?`<button class="ghost small" data-act="viewSheet" data-id="${esc(sg.id)}">${trackOf((sg.tracks||{})._sheet)?'Sheet music':'Part recordings'}</button>`:''}</div>`:''}</div>
-      ${core?`<div class="mv"><button class="ghost small" data-act="iccaMove" data-i="${i}" data-v="-1" ${i?'':'disabled'} aria-label="Move up">↑</button><button class="ghost small" data-act="iccaMove" data-i="${i}" data-v="1" ${i<d.set.length-1?'':'disabled'} aria-label="Move down">↓</button><button class="link small" data-act="iccaSong" data-i="${i}">Edit</button></div>`:''}</li>`}).join('')}</ol>`:empty(core?'Add songs from the repertoire to build the set.':'The ICCA set hasn\'t been picked yet.')}</section>`;
+  const d=iccaData(),songOf=id=>S.songs.find(x=>x.id===id),set=d.set.filter(x=>songOf(x.song_id));
+  return head('Music')+musicTabs('icca')+`<section class="card icca"><div class="hd" style="margin:0"><h2>ICCA set</h2><span class="sp"></span>${core?'<button class="ghost" data-act="iccaPick">Choose songs</button>':''}</div>
+   ${set.length?`<ol class="setl">${set.map((x,i)=>{const sg=songOf(x.song_id),rl=recs(sg),full=rl.find(r=>r.part==='Full');
+     return `<li><span class="sn">${i+1}</span><div style="flex:1;min-width:0"><b>${esc(sg.title)}</b>${sg.artist?`<div class="small mut">${esc(sg.artist)}</div>`:''}
+      <div class="tracks" style="margin-top:8px">${full?`<button class="trk ${now.path===full.path?'on':''}" data-act="play" data-id="${esc(sg.id)}" data-p="${esc(full.path)}"><span class="pi">▶</span>Full mix</button>`:''}${trackOf((sg.tracks||{})._sheet)||rl.length?`<button class="ghost small" data-act="viewSheet" data-id="${esc(sg.id)}">${trackOf((sg.tracks||{})._sheet)?'Sheet music':'Part recordings'}</button>`:''}</div></div>
+      ${core&&set.length>1?`<div class="mv"><button class="ghost small" data-act="iccaMove" data-i="${i}" data-v="-1" ${i?'':'disabled'} aria-label="Move up">↑</button><button class="ghost small" data-act="iccaMove" data-i="${i}" data-v="1" ${i<set.length-1?'':'disabled'} aria-label="Move down">↓</button></div>`:''}</li>`}).join('')}</ol>`:`<p class="mut" style="margin:12px 0 0">${core?'Tap Choose songs to pick which repertoire songs are in the ICCA set.':'The ICCA set hasn\'t been picked yet.'}</p>`}</section>`;
 }
-function iccaInfoSheet(){
-  const d=iccaData(),c=d.comp;
-  sheet('ICCA details',fld('Competition','name',c.name,'text','placeholder="ICCA South Quarterfinal"')+`<div class="two">${fld('Date','date',c.date,'date')}${fld('Round','round',c.round,'text','placeholder="Quarterfinal"')}</div>`+fld('Venue','venue',c.venue)+fld('Time limit (minutes:seconds)','limit',fmtDur(d.limit),'text','placeholder="12:00"')+area('Notes','notes',c.notes,'placeholder="Call time, costume, judging criteria, choreo notes…"'),
-  {onSubmit:async fd=>{const lim=parseDur(gv(fd,'limit'));if(!lim||isNaN(lim))throw{message:'Enter the time limit like 12:00.'};
-    await saveIcca({...d,limit:lim,comp:{name:gv(fd,'name'),date:gv(fd,'date'),round:gv(fd,'round'),venue:gv(fd,'venue'),notes:gv(fd,'notes')}})}});
-}
-function iccaSongSheet(i){
-  const d=iccaData(),x=i!=null?d.set[i]:{};
+function iccaPick(){
   if(!S.songs.length){toast('Add songs to the repertoire first.');return}
-  const opts=[...S.songs].sort((a,b)=>String(a.title).localeCompare(String(b.title))).map(s=>[s.id,s.title+(s.artist?' · '+s.artist:'')]);
-  sheet(i!=null?'Edit set song':'Add to the ICCA set',sel('Song','song',opts,x.song_id||opts[0][0])+`<div class="two">${fld('Length (m:ss)','dur',x.dur?fmtDur(x.dur):'','text','required placeholder="3:45"')}${fld('Label (optional)','label',x.label,'text','placeholder="Opener, Ballad, Closer…"')}</div>`+area('Notes','notes',x.notes,'placeholder="Transitions, choreo, who gives the pitch…"'),
-  {onSubmit:async fd=>{const dur=parseDur(gv(fd,'dur'));if(!dur||isNaN(dur))throw{message:'Enter the length like 3:45.'};
-    const row={song_id:gv(fd,'song'),dur,label:gv(fd,'label'),notes:gv(fd,'notes')};const set=[...d.set];if(i!=null)set[i]=row;else set.push(row);await saveIcca({...d,set})},
-   onDelete:i!=null?()=>{const set=[...d.set];set.splice(i,1);return saveIcca({...d,set})}:null});
-  if(i!=null)$('#shdel').textContent='Remove from set';
+  const d=iccaData(),on=new Set(d.set.map(x=>x.song_id));
+  const list=[...S.songs].sort((a,b)=>String(a.title).localeCompare(String(b.title)));
+  sheet('Songs in the ICCA set',`<p class="small mut" style="margin:0">Check every song we're doing at ICCA.</p>`+list.map(s=>`<label class="chk"><input type="checkbox" name="song" value="${esc(s.id)}" ${on.has(s.id)?'checked':''}>${esc(s.title)}</label>`).join(''),
+  {onSubmit:async fd=>{const pick=new Set(fd.getAll('song'));
+    const set=d.set.filter(x=>pick.has(x.song_id)).map(x=>({song_id:x.song_id}));
+    list.forEach(s=>{if(pick.has(s.id)&&!set.some(x=>x.song_id===s.id))set.push({song_id:s.id})});
+    await saveIcca({set})}});
 }
+
 function vMusic(){
   return head('Music',addBtn('addSong','Add song'))+musicTabs('rep')+`<input class="search" id="songq" type="search" placeholder="Search songs, artists, arrangers" value="${esc(songQ)}" aria-label="Search songs">
   <div class="chips">${[['all','All'],...Object.entries(STAT)].map(([k,l])=>`<button data-act="songf" data-v="${k}" class="${songF===k?'on':''}">${esc(l)}</button>`).join('')}</div><div id="songlist"></div>`;
@@ -1091,10 +1080,8 @@ document.addEventListener('click',async e=>{
   if(a==='evView'){evView=b.dataset.v;try{localStorage.setItem('hnub-evview',evView)}catch(_){}return render()}
   if(a==='calNav'){calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+ +b.dataset.v,1);return render()}
   if(a==='calDay'){calDay=calDay===b.dataset.v?null:b.dataset.v;return render()}
-  if(a==='iccaEdit')return iccaInfoSheet();
-  if(a==='iccaAdd')return iccaSongSheet();
-  if(a==='iccaSong')return iccaSongSheet(+b.dataset.i);
-  if(a==='iccaMove'){const d=iccaData(),i=+b.dataset.i,j=i+ +b.dataset.v;if(j<0||j>=d.set.length)return;[d.set[i],d.set[j]]=[d.set[j],d.set[i]];try{await saveIcca(d)}catch(err){toast(errMsg(err))}return}
+  if(a==='iccaPick')return iccaPick();
+  if(a==='iccaMove'){const d=iccaData(),set=d.set.filter(x=>S.songs.some(s=>s.id===x.song_id)),i=+b.dataset.i,j=i+ +b.dataset.v;if(j<0||j>=set.length)return;[set[i],set[j]]=[set[j],set[i]];try{await saveIcca({set:set.map(x=>({song_id:x.song_id}))})}catch(err){toast(errMsg(err))}return}
   if(a==='spin')return spinWheel();
   if(a==='funDone'){markFunSeen();document.body.classList.remove('gated');location.hash='home';return}
   if(a==='pushOn')return pushOn(b);
