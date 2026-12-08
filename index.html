@@ -410,6 +410,24 @@ i.cls{font-style:normal;font-size:11px;font-weight:600;color:var(--mut);backgrou
 .tl-txt>span{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .tl-co{font-size:11.5px;color:var(--mg)}
 
+
+/* mixer */
+.mixbtn{border-color:rgba(255,63,200,.5)}.mixbtn.on{background:linear-gradient(90deg,rgba(43,228,238,.18),rgba(255,63,200,.18));border-color:var(--mg)}
+.mixer{background:linear-gradient(160deg,rgba(43,228,238,.07),rgba(255,63,200,.07)),var(--s2);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:0 0 12px}
+.mx-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mx-pp{width:46px;height:46px;border-radius:50%;border:0;background:var(--ink);color:#09090b;font-size:16px;font-weight:700;cursor:pointer;flex:none}
+.mx-seekw{flex:1;min-width:150px}.mx-seekw input{width:100%;accent-color:var(--cy)}
+.mx-time{display:flex;justify-content:space-between;margin-top:-2px}
+#mx-lp.on{border-color:var(--cy);color:var(--cy)}
+.mx-rows{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.mx-row{display:grid;grid-template-columns:minmax(64px,110px) 30px 30px 1fr 46px;align-items:center;gap:6px;padding:4px 0;transition:opacity .15s}
+.mx-row.off{opacity:.42}
+.mx-n{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-ms{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--mut);font-weight:700;font-size:12px;cursor:pointer;padding:0}
+.mx-ms[data-k=mute].on{background:#3a1220;border-color:var(--bad);color:var(--bad)}
+.mx-ms[data-k=solo].on{background:rgba(43,228,238,.15);border-color:var(--cy);color:var(--cy)}
+.mx-vol{width:100%;accent-color:var(--mg);min-width:0}
+.mx-v{font-size:12.5px;font-variant-numeric:tabular-nums;text-align:right;color:#d4d4d8}
 </style>
 <div class="sh" id="sh" hidden></div>
 <div id="player" hidden role="region" aria-label="Track player"><button id="pl-pp" class="plb" aria-label="Pause">❚❚</button><div class="plm"><div class="plt"><b id="pl-t"></b><span id="pl-p"></span></div><div class="pls"><span id="pl-c">0:00</span><input type="range" id="pl-seek" min="0" step="0.1" value="0" aria-label="Seek"><span id="pl-d">0:00</span></div></div><div class="plv"><label for="pl-vol" class="small mut">Vol</label><input type="range" id="pl-vol" min="0" max="300" step="5" value="100" aria-label="Volume, 0 to 300 percent"><span id="pl-vl">100%</span></div><button id="pl-b" class="plx" aria-label="Back 10 seconds">−10s</button><button id="pl-sp" class="plx" aria-label="Playback speed">1×</button><button id="pl-lp" class="plx" aria-label="Loop">Loop</button><button id="pl-x" class="plx" aria-label="Close player">✕</button></div>
@@ -419,6 +437,6 @@ i.cls{font-style:normal;font-size:11px;font-weight:600;color:var(--mut);backgrou
 <input type="file" id="pf" accept="image/*" multiple hidden>
 <script src="config.js?v=1796749791"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
-<script src="app.js?v=1796756029"></script>
+<script src="app.js?v=1796757442"></script>
 </body>
 </html>
