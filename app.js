@@ -44,7 +44,7 @@ function counts(eid){const c={yes:0,maybe:0,no:0};for(const r of S.rsvps){const 
 /* ---------- data ---------- */
 const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses'];
 async function run(p){const {error}=await p;if(error)throw error}
-async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
+async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='profiles')checkBirthdays();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
 async function W(t,p){await run(p);await load(t)}
 const groupBy=(rows,key,val)=>{const m={};for(const r of rows||[]){(m[r.user_id]||(m[r.user_id]={id:r.user_id,[key]:{}}))[key][val(r).k]=val(r).v}return Object.values(m)};
 const titleCase=t=>String(t||'').replace(/(^|[\s\-\/(])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
@@ -237,11 +237,44 @@ function eventCard(ev){
   ${ev.notes?`<p style="margin:0;white-space:pre-wrap;font-size:14px">${esc(ev.notes)}</p>`:''}
   ${admin?`<div class="rsvp"><button class="link" data-act="editEvent" data-id="${esc(ev.id)}">Edit</button></div>`:''}</div></article>`;
 }
+/* ---------- birthdays ---------- */
+const todayMD=()=>{const d=new Date();return `${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const isLeap=y=>y%4===0&&(y%100!==0||y%400===0);
+function bdayToday(b){if(!b)return false;const t=todayMD();if(b===t)return true;return b==='02-29'&&t==='02-28'&&!isLeap(new Date().getFullYear())}
+const birthdayPeople=()=>(R.profiles||[]).filter(p=>bdayToday(p.birthday));
+function confetti(n=180){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const c=document.createElement('canvas');c.className='confetti';document.body.appendChild(c);const x=c.getContext('2d');
+  const fit=()=>{c.width=innerWidth*devicePixelRatio;c.height=innerHeight*devicePixelRatio;x.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)};fit();addEventListener('resize',fit);
+  const cols=['#2be4ee','#ff3fc8','#f4f4f5','#ffcf33','#7c5cff'],W=innerWidth,H=innerHeight;
+  const ps=Array.from({length:n},(_,i)=>({x:W/2+(Math.random()-.5)*W*.3,y:H*.35,vx:(Math.random()-.5)*16,vy:-Math.random()*16-6,s:6+Math.random()*7,r:Math.random()*6,vr:(Math.random()-.5)*.4,c:cols[i%cols.length],w:Math.random()<.5}));
+  const rain=Array.from({length:n/2},(_,i)=>({x:Math.random()*W,y:-20-Math.random()*H*.6,vx:(Math.random()-.5)*2,vy:2+Math.random()*3,s:5+Math.random()*6,r:Math.random()*6,vr:(Math.random()-.5)*.3,c:cols[i%cols.length],w:true}));
+  const all=[...ps,...rain],t0=performance.now();
+  const tick=t=>{const e=t-t0;x.clearRect(0,0,W,H);
+    for(const p of all){p.vy+=.35;p.vx*=.99;p.vy=Math.min(p.vy,7);p.x+=p.vx+(p.w?Math.sin((e+p.r*300)/300)*.8:0);p.y+=p.vy;p.r+=p.vr;
+      x.save();x.globalAlpha=Math.max(0,Math.min(1,(5200-e)/1200));x.translate(p.x,p.y);x.rotate(p.r);x.fillStyle=p.c;x.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);x.restore()}
+    if(e<5200)requestAnimationFrame(tick);else{c.remove();removeEventListener('resize',fit)}};
+  requestAnimationFrame(tick);
+}
+let bdayChecked='';
+function checkBirthdays(){
+  if(!R.profiles||!me)return;const day=today();if(bdayChecked===day)return;bdayChecked=day;
+  const seen=k=>{try{if(localStorage.getItem(k))return true;localStorage.setItem(k,'1')}catch(e){}return false};
+  const bp=birthdayPeople();if(!bp.length)return;
+  if(bp.some(p=>p.id===me)){if(!seen('hnub-bday-me-'+day))setTimeout(()=>confetti(220),400)}
+  else if(!seen('hnub-bday-'+day)){setTimeout(()=>confetti(90),400);toast(`It's ${bp.map(p=>(names[p.id]||'').split(' ')[0]||'someone').join(' and ')}'s birthday today!`,6000)}
+}
+function bdayBanner(){
+  const bp=birthdayPeople();if(!bp.length)return'';
+  const mine=bp.find(p=>p.id===me),others=bp.filter(p=>p.id!==me);
+  return (mine?`<section class="bday me"><button class="bdc" data-act="confetti" aria-label="More confetti">${avatar(me,'lg')}</button><div><div class="bk">TODAY IS YOUR DAY</div><h2>Happy birthday, ${esc((names[me]||'').split(' ')[0]||'friend')}!</h2><p>The whole group has been told. Tap your picture for more confetti.</p></div></section>`:'')+
+   others.map(p=>`<section class="bday"><a href="#profile-${esc(p.id)}">${avatar(p.id,'lg')}</a><div><div class="bk">BIRTHDAY TODAY</div><h2>It's ${esc(nm(p.id))}'s birthday!</h2>${nick(p.id)}<p>Make sure to wish them a happy birthday.</p></div><button class="ghost" data-act="confetti">Celebrate</button></section>`).join('');
+}
 function vHome(){
   const up=upcoming(),shown=showAllUp?up:up.slice(0,2);
   const todo=S.forms.filter(f=>!f.closed&&!myResp(f.id)),polls=S.polls.filter(p=>!p.closed&&!myAvail(p.id).length),els=S.elections.filter(e=>isOpenE(e)&&!(e.mode==='interest'&&(myDoc('cands').r||{})[e.id]));
   const ann=[...S.ann].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||String(b.at||'').localeCompare(String(a.at||'')));
-  return `<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span>${addBtn('addEvent','Add event')}</div>
+  return bdayBanner()+`<div class="grid2"><section><div class="hd"><h2>Upcoming events</h2><span class="sp"></span>${addBtn('addEvent','Add event')}</div>
   ${shown.length?shown.map(eventCard).join(''):empty('Nothing on the calendar yet.')}
   ${up.length>2?`<button class="ghost" data-act="moreUp">${showAllUp?'Show fewer':`See all ${up.length} upcoming events`}</button>`:''}</section>
   <section style="margin-top:0"><h2 style="margin-bottom:14px">Your to-dos</h2>
@@ -359,7 +392,7 @@ const instaOk=h=>/^[A-Za-z0-9._]{1,30}$/.test(h||'');
 function vPeople(){
   return head('People',`${isPrez?'<button class="ghost" data-act="settings">Officers &amp; leadership</button>':''}<a class="ghost" href="#profile">My profile</a>`)+`<p class="mut small" style="margin-top:-4px">${S.members.length} member${S.members.length===1?'':'s'} signed up · tap anyone to see their profile</p>
   ${S.members.length?`<div class="ppl">${[...S.members].sort(byName).map(m=>{const t=[...new Set([titleOf(m.id),m.role].filter(Boolean).map(x=>x.trim()))].join(' · ');
-   return `<a class="person pc" href="#profile-${esc(m.id)}">${avatar(m.id)}<div><b>${esc(nm(m.id))}</b>${nick(m.id)}${t?`<div class="small" style="color:var(--cy)">${esc(t)}</div>`:''}${m.grade?`<div class="small mut">${esc(m.grade)}</div>`:''}</div></a>`}).join('')}</div>`:empty('Nobody has signed up yet.')}`;
+   return `<a class="person pc" href="#profile-${esc(m.id)}">${avatar(m.id)}<div><b>${esc(nm(m.id))}</b>${nick(m.id)}${t?`<div class="small" style="color:var(--cy)">${esc(t)}</div>`:''}${m.grade?`<div class="small mut">${esc(m.grade)}</div>`:''}${bdayToday(m.birthday)?'<div class="small" style="color:var(--warn);font-weight:600">Birthday today!</div>':''}</div></a>`}).join('')}</div>`:empty('Nobody has signed up yet.')}`;
 }
 function vProfile(){
   const id=curProfile,p=prof(id);
@@ -850,6 +883,7 @@ document.addEventListener('click',async e=>{
   if(a==='photo')return photoSheet(find('photos'));
   if(a==='play')return playTrack(id,b.dataset.p);
   if(a==='addConf')return confSheet();
+  if(a==='confetti')return confetti(160);
   if(a==='signup'){const on=!!((myDoc('cands').r||{})[id]);b.disabled=true;
     try{await W('candidates',on?sb.from('candidates').delete().match({election_id:id,user_id:me}):sb.from('candidates').upsert({election_id:id,user_id:me,link:'',statement:'',at:new Date().toISOString()}))}catch(err){toast(errMsg(err))}finally{b.disabled=false}return}
   if(a==='confOk')return decideConf(id,'approved');
