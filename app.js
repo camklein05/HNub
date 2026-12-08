@@ -261,17 +261,53 @@ function vAtt(){
   return out;
 }
 function vMusic(){
-  return head('Repertoire',addBtn('addSong','Add song'))+`<input class="search" id="songq" type="search" placeholder="Search songs, arrangers, soloists" value="${esc(songQ)}" aria-label="Search songs">
+  return head('Repertoire',addBtn('addSong','Add song'))+`<input class="search" id="songq" type="search" placeholder="Search songs, artists, arrangers" value="${esc(songQ)}" aria-label="Search songs">
   <div class="chips">${[['all','All'],...Object.entries(STAT)].map(([k,l])=>`<button data-act="songf" data-v="${k}" class="${songF===k?'on':''}">${esc(l)}</button>`).join('')}</div><div id="songlist"></div>`;
 }
+const TRACKS=[['Full','Full mix'],...PARTS,['Solo','Solo']];
+const trackOf=v=>v&&typeof v==='object'&&v.path?v:null;
 function drawSongs(){
   const el=$('#songlist');if(!el)return;const q=songQ.toLowerCase();
-  const list=S.songs.filter(s=>(songF==='all'||s.status===songF)&&(!q||[s.title,s.arranger,s.soloist].join(' ').toLowerCase().includes(q))).sort((a,b)=>String(a.title).localeCompare(String(b.title)));
-  el.innerHTML=list.length?`<div class="songs">${list.map(s=>{const tr=s.tracks||{};return `<article class="card" style="margin:0"><span class="tag">${esc(STAT[s.status]||'Learning')}</span><h3>${esc(s.title)}</h3>
-  <div class="small mut">${s.arranger?'Arr. '+esc(s.arranger):''}${s.soloist?' · Solo: '+esc(s.soloist):''}</div>${s.notes?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(s.notes)}</p>`:''}
-  <div class="links">${okUrl(s.sheet)?`<a href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music</a>`:''}${PARTS.filter(([k])=>okUrl(tr[k])).map(([k])=>`<a href="${esc(tr[k])}" target="_blank" rel="noopener">${esc(k)} track</a>`).join('')}</div>
+  const list=S.songs.filter(s=>(songF==='all'||s.status===songF)&&(!q||[s.title,s.artist,s.arranger,s.soloist].join(' ').toLowerCase().includes(q))).sort((a,b)=>String(a.title).localeCompare(String(b.title)));
+  el.innerHTML=list.length?`<div class="songs">${list.map(s=>{const tr=s.tracks||{};const parts=TRACKS.filter(([k])=>trackOf(tr[k])||okUrl(tr[k]));
+   return `<article class="card" style="margin:0"><span class="tag">${esc(STAT[s.status]||'Learning')}</span><h3>${esc(s.title)}</h3>
+  ${s.artist?`<div class="small" style="color:#d4d4d8">Originally by ${esc(s.artist)}</div>`:''}
+  <div class="small mut">${[s.arranger?'Arr. '+esc(s.arranger):'',s.soloist?'Solo: '+esc(s.soloist):''].filter(Boolean).join(' · ')}</div>${s.notes?`<p style="margin:8px 0 0;white-space:pre-wrap;font-size:14px">${esc(s.notes)}</p>`:''}
+  ${parts.length?`<div class="tracks">${parts.map(([k,l])=>trackOf(tr[k])?`<button class="trk ${now.song===s.id&&now.part===k?'on':''}" data-act="play" data-id="${esc(s.id)}" data-p="${esc(k)}" aria-label="Play ${esc(l)} track"><span class="pi">▶</span>${esc(k==='Full'?'Full mix':k)}</button>`:`<a class="trk" href="${esc(tr[k])}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join('')}</div>`:''}
+  ${okUrl(s.sheet)?`<div class="links"><a href="${esc(s.sheet)}" target="_blank" rel="noopener">Sheet music</a></div>`:''}
   ${admin?`<button class="link" data-act="editSong" data-id="${esc(s.id)}">Edit</button>`:''}</article>`}).join('')}</div>`:empty(S.songs.length?'No songs match.':'No songs in the repertoire yet.');
 }
+/* ---------- track player ---------- */
+const now={song:null,part:null};
+const au=new Audio();au.preload='auto';
+const fmtT=t=>!isFinite(t)?'0:00':`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+function playerUI(){const p=$('#player');if(!now.song){p.hidden=true;document.body.classList.remove('playing');return}
+  const s=S.songs.find(x=>x.id===now.song);p.hidden=false;document.body.classList.add('playing');
+  $('#pl-t').textContent=s?.title||'';$('#pl-p').textContent=(TRACKS.find(t=>t[0]===now.part)||[,''])[1];
+  $('#pl-pp').textContent=au.paused?'▶':'❚❚';$('#pl-pp').setAttribute('aria-label',au.paused?'Play':'Pause');
+  const seek=$('#pl-seek');if(!seek.matches(':active')){seek.max=au.duration||0;seek.value=au.currentTime}
+  $('#pl-c').textContent=fmtT(au.currentTime);$('#pl-d').textContent=fmtT(au.duration);$('#pl-sp').textContent=au.playbackRate+'×';
+  $('#pl-lp').classList.toggle('on',au.loop);
+  document.querySelectorAll('.trk[data-act=play]').forEach(b=>{const on=b.dataset.id===now.song&&b.dataset.p===now.part;b.classList.toggle('on',on);b.querySelector('.pi').textContent=on&&!au.paused?'❚❚':'▶'});
+}
+async function playTrack(songId,part){
+  if(now.song===songId&&now.part===part){au.paused?au.play():au.pause();return}
+  const s=S.songs.find(x=>x.id===songId),t=trackOf((s?.tracks||{})[part]);if(!t)return;
+  now.song=songId;now.part=part;au.pause();playerUI();$('#pl-c').textContent='Loading…';
+  const {data,error}=await sb.storage.from('photos').createSignedUrl(t.path,3*3600);
+  if(error||!data?.signedUrl){toast("That track couldn't be loaded.");return}
+  if(now.song!==songId||now.part!==part)return;
+  const rate=au.playbackRate;au.src=data.signedUrl;au.playbackRate=rate;
+  try{await au.play()}catch(e){}playerUI();
+}
+['play','pause','timeupdate','loadedmetadata','ended','ratechange'].forEach(ev=>au.addEventListener(ev,playerUI));
+au.addEventListener('error',()=>{if(au.src)toast("That track couldn't be played.")});
+$('#pl-pp').onclick=()=>au.paused?au.play():au.pause();
+$('#pl-seek').oninput=e=>{au.currentTime=+e.target.value;$('#pl-c').textContent=fmtT(au.currentTime)};
+$('#pl-b').onclick=()=>{au.currentTime=Math.max(0,au.currentTime-10)};
+$('#pl-sp').onclick=()=>{const r=[1,1.25,0.5,0.75];au.playbackRate=r[(r.indexOf(au.playbackRate)+1)%r.length]};
+$('#pl-lp').onclick=()=>{au.loop=!au.loop;playerUI()};
+$('#pl-x').onclick=()=>{au.pause();au.removeAttribute('src');now.song=now.part=null;playerUI()};
 const prof=id=>(R.profiles||[]).find(p=>p.id===id)||{};
 const titleOf=uid=>(S.settings.titles||{})[uid]||'';
 const nick=id=>{const p=prof(id),n=p.nickname,e=p.nick_emoji;return n?`<span class="nick">${e?`<span class="ne">${esc(e)}</span> `:''}${esc(n)}</span>`:''};
@@ -428,11 +464,23 @@ function evSheet(ev={}){
 }
 function songSheet(s={}){
   const tr=s.tracks||{};
-  sheet(s.id?'Edit song':'Add song',fld('Title','title',s.title,'text','required')+`<div class="two">${fld('Arranger','arranger',s.arranger)}${fld('Soloist(s)','soloist',s.soloist)}</div>`+sel('Status','status',Object.entries(STAT),s.status||'learning')+fld('Sheet music link','sheet',s.sheet,'url','placeholder="https://…"')+area('Notes','notes',s.notes)+
-   `<p class="help" style="margin-top:16px">Learning tracks: paste a link (Drive, Dropbox, YouTube…) for each part.</p>`+PARTS.map(([k,l])=>fld(l,'tr_'+k,tr[k],'url','placeholder="https://…"')).join(''),
-  {onSubmit:async fd=>{const t={};for(const [k] of PARTS){const u=gv(fd,'tr_'+k);if(u){if(!okUrl(u))throw{message:`The ${PN[k]} link must start with https://`};t[k]=u}}const sh=gv(fd,'sheet');if(sh&&!okUrl(sh))throw{message:'The sheet music link must start with https://'};
-   await W('songs',sb.from('songs').upsert({id:s.id||uuid(),title:gv(fd,'title'),arranger:gv(fd,'arranger'),soloist:gv(fd,'soloist'),status:gv(fd,'status'),sheet:sh,notes:gv(fd,'notes'),tracks:t}))},
-   onDelete:s.id?()=>W('songs',sb.from('songs').delete().eq('id',s.id)):null});
+  const row=([k,l])=>{const t=trackOf(tr[k]);return `<div class="trow"><b>${esc(l)}</b><span class="small mut tname">${t?esc(t.name||'Uploaded track'):'No track yet'}</span>
+    <label class="ghost small" style="cursor:pointer">${t?'Replace':'Upload'}<input type="file" name="up_${k}" accept="audio/*,.mp3,.m4a,.wav,.aac" hidden></label>${t?`<label class="chk small" style="margin:0"><input type="checkbox" name="rm_${k}">Remove</label>`:''}</div>`};
+  sheet(s.id?'Edit song':'Add song',fld('Title','title',s.title,'text','required')+fld('Originally performed by','artist',s.artist,'text','placeholder="e.g. Fleetwood Mac"')+`<div class="two">${fld('Arranger','arranger',s.arranger)}${fld('Soloist(s)','soloist',s.soloist)}</div>`+sel('Status','status',Object.entries(STAT),s.status||'learning')+fld('Sheet music link','sheet',s.sheet,'url','placeholder="https://…"')+area('Notes','notes',s.notes)+
+   `<p style="margin:20px 0 2px;font-weight:600">Part recordings</p><p class="help" style="margin:0 0 6px">Upload an MP3 for each part. Members play them right in HNub. Up to 15 MB each.</p>`+TRACKS.map(row).join(''),
+  {wide:true,onSubmit:async(fd,f)=>{
+    const sh=gv(fd,'sheet');if(sh&&!okUrl(sh))throw{message:'The sheet music link must start with https://'};
+    const t={},drop=[];for(const [k] of TRACKS){const v=trackOf(tr[k]);if(v)t[k]=v}
+    const ups=TRACKS.map(([k])=>[k,fd.get('up_'+k)]).filter(([,f])=>f&&f.size);
+    for(const [k,f] of ups)if(f.size>15*1024*1024)throw{message:`The ${k} file is over 15 MB. Export it as an MP3 at a lower quality and try again.`};
+    for(const [k] of TRACKS)if(fd.get('rm_'+k)&&t[k]){drop.push(t[k].path);delete t[k]}
+    let n=0;for(const [k,file] of ups){$('#shok').textContent=`Uploading ${++n} of ${ups.length}…`;
+      const ext=(file.name.match(/\.(\w+)$/)||[,'mp3'])[1].toLowerCase(),path=`${me}/tracks/${uuid()}.${ext}`;
+      await run(sb.storage.from('photos').upload(path,file,{contentType:file.type||'audio/mpeg'}));if(t[k])drop.push(t[k].path);t[k]={path,name:file.name}}
+    await W('songs',sb.from('songs').upsert({id:s.id||uuid(),title:gv(fd,'title'),artist:gv(fd,'artist'),arranger:gv(fd,'arranger'),soloist:gv(fd,'soloist'),status:gv(fd,'status'),sheet:sh,notes:gv(fd,'notes'),tracks:t}).then(r=>{if(r.error&&/artist/.test(r.error.message))r.error={message:'Songs need a quick database update first: run song-update.sql in Supabase.'};return r}));
+    if(drop.length)sb.storage.from('photos').remove(drop);
+  },onDelete:s.id?async()=>{const paths=Object.values(tr).map(trackOf).filter(Boolean).map(x=>x.path);await W('songs',sb.from('songs').delete().eq('id',s.id));if(paths.length)sb.storage.from('photos').remove(paths)}:null});
+  $('#shf').addEventListener('change',e=>{const m=e.target.name?.match(/^up_(.+)$/);if(!m||!e.target.files[0])return;const r=e.target.closest('.trow');r.querySelector('.tname').textContent='Ready: '+e.target.files[0].name;r.querySelector('.tname').style.color='var(--cy)'});
 }
 function annSheet(a={}){
   sheet(a.id?'Edit announcement':'Post announcement',fld('Headline','title',a.title,'text','required')+area('Message','body',a.body)+chk('Pin to the top','pinned',a.pinned),
@@ -603,6 +651,7 @@ document.addEventListener('click',async e=>{
   if(a==='moreUp'){showAllUp=!showAllUp;return render()}
   if(a==='songf'){songF=b.dataset.v;return render()}
   if(a==='photo')return photoSheet(find('photos'));
+  if(a==='play')return playTrack(id,b.dataset.p);
   if(a==='upload')return $('#pf').click();
   if(['addForm','editForm','addPoll','editPoll'].includes(a)&&!canLead()){toast('Only the President or Vice President can do that.');return}
   ({addEvent:()=>evSheet(),editEvent:()=>evSheet(find('events')),addSong:()=>songSheet(),editSong:()=>songSheet(find('songs')),addAnn:()=>annSheet(),editAnn:()=>annSheet(find('ann')),
