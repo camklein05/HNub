@@ -582,10 +582,16 @@ async function viewSheet(s){
 }
 /* ---------- track player ---------- */
 const now={song:null,path:null,part:null};
-const au=new Audio();au.preload='auto';au.crossOrigin='anonymous';
-let actx=null,gainN=null,vol=100;try{const v=+localStorage.getItem('hnub-vol');if(v>=0&&v<=300&&localStorage.getItem('hnub-vol')!==null)vol=v}catch(e){}
+// The player is a plain <audio> element so it keeps playing when you switch apps or lock the phone.
+// Only volume above 100% routes it through Web Audio (which phones pause in the background).
+const newAudio=()=>{const a=new Audio();a.preload='auto';a.crossOrigin='anonymous';a.setAttribute('playsinline','');
+  ['play','pause','timeupdate','loadedmetadata','ended','ratechange'].forEach(ev=>a.addEventListener(ev,()=>{if(a===au){playerUI();mediaPos()}}));
+  a.addEventListener('play',()=>{if(a===au)mediaMeta()});
+  a.addEventListener('error',()=>{if(a===au&&a.src)toast("That track couldn't be played.")});return a};
+let au=null,actx=null,gainN=null,vol=100;try{const v=+localStorage.getItem('hnub-vol');if(v>=0&&v<=300&&localStorage.getItem('hnub-vol')!==null)vol=v}catch(e){}
 function audioGraph(){
   if(actx)return actx.state==='suspended'?actx.resume():null;
+  if(vol<=100)return; // not needed: keep the plain element so background play works
   const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
   try{actx=new C();const src=actx.createMediaElementSource(au);gainN=actx.createGain();src.connect(gainN);gainN.connect(actx.destination);applyVol()}catch(e){actx=null;gainN=null}
 }
@@ -609,13 +615,25 @@ async function playTrack(songId,part){
   const {data,error}=await sb.storage.from('photos').createSignedUrl(t.path,3*3600);
   if(error||!data?.signedUrl){toast("That track couldn't be loaded.");return}
   if(now.path!==part)return;
-  const rate=au.playbackRate;au.src=data.signedUrl;au.playbackRate=rate;
+  const rate=au.playbackRate,loop=au.loop;
+  if(actx&&vol<=100){au.pause();au.removeAttribute('src');au=newAudio();try{actx.close()}catch(e){}actx=null;gainN=null;applyVol()} // back to the background-friendly player
+  au.src=data.signedUrl;au.playbackRate=rate;au.loop=loop;
   audioGraph();try{await au.play()}catch(e){}playerUI();
 }
-['play','pause','timeupdate','loadedmetadata','ended','ratechange'].forEach(ev=>au.addEventListener(ev,playerUI));
-au.addEventListener('error',()=>{if(au.src)toast("That track couldn't be played.")});
+function mediaMeta(){if(!('mediaSession' in navigator)||!now.song)return;const s=S.songs.find(x=>x.id===now.song);
+  try{navigator.mediaSession.metadata=new MediaMetadata({title:s?.title||'HNub',artist:partName(now.part||'')+(s?.artist?' · '+s.artist:''),album:'Harmonic Notion · HNub',
+    artwork:[{src:'icon-192.png',sizes:'192x192',type:'image/png'},{src:'icon-512.png',sizes:'512x512',type:'image/png'}]})}catch(e){}}
+function mediaPos(){if(!('mediaSession' in navigator)||!au)return;try{navigator.mediaSession.playbackState=au.paused?'paused':'playing';
+  if(isFinite(au.duration)&&au.duration>0)navigator.mediaSession.setPositionState({duration:au.duration,playbackRate:au.playbackRate,position:Math.min(au.currentTime,au.duration)})}catch(e){}}
+if('mediaSession' in navigator){const ms=navigator.mediaSession,h=(k,f)=>{try{ms.setActionHandler(k,f)}catch(e){}};
+  h('play',()=>{audioGraph();au&&au.play()});h('pause',()=>au&&au.pause());
+  h('seekbackward',d=>{if(au)au.currentTime=Math.max(0,au.currentTime-(d.seekOffset||10))});
+  h('seekforward',d=>{if(au)au.currentTime=Math.min(au.duration||0,au.currentTime+(d.seekOffset||10))});
+  h('seekto',d=>{if(au&&d.seekTime!=null)au.currentTime=d.seekTime});
+  h('stop',()=>$('#pl-x').click())}
+au=newAudio();
 $('#pl-pp').onclick=()=>{audioGraph();au.paused?au.play():au.pause()};
-$('#pl-vol').oninput=e=>{vol=+e.target.value;applyVol();try{localStorage.setItem('hnub-vol',vol)}catch(_){}};
+$('#pl-vol').oninput=e=>{vol=+e.target.value;if(vol>100&&!actx)audioGraph();applyVol();try{localStorage.setItem('hnub-vol',vol)}catch(_){}};
 $('#pl-vol').ondblclick=()=>{vol=100;applyVol();try{localStorage.setItem('hnub-vol',vol)}catch(_){}};
 applyVol();
 $('#pl-seek').oninput=e=>{au.currentTime=+e.target.value;$('#pl-c').textContent=fmtT(au.currentTime)};
