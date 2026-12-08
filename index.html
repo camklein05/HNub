@@ -270,6 +270,9 @@ body.playing main{padding-bottom:150px}body.playing #toast{bottom:96px}
 .st{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;color:var(--mut)}
 .st-pending{color:var(--warn);border-color:rgba(255,181,71,.45)}.st-approved{color:var(--cy);border-color:rgba(43,228,238,.45)}.st-denied{color:var(--bad);border-color:rgba(255,91,107,.45)}
 .conf .kind{color:var(--mg);font-weight:600}
+#gtip{position:fixed;z-index:30;pointer-events:none;max-width:300px;background:rgba(26,26,31,.97);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px;box-shadow:0 10px 30px rgba(0,0,0,.5),-2px 0 0 var(--cy),2px 0 0 var(--mg)}
+#gtip b,.who b{display:block;margin-bottom:4px}.wl{margin-top:4px;line-height:1.4}.wl span{display:block;font-size:12px;font-weight:600}
+#group .c:hover{outline:2px solid var(--ink);outline-offset:-1px}
 .trow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.trow b{width:120px;font-weight:600;font-size:14px}.trow .tname{flex:1;min-width:120px;overflow-wrap:anywhere}
 .follow{position:sticky;top:0;z-index:1;background:var(--s1);margin:0 0 10px;padding:4px 0 8px;align-items:center}
 body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh - 124px)}body.playing .pdfv{height:calc(100vh - 330px);min-height:260px}
@@ -279,11 +282,12 @@ body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh -
 <div class="sh" id="sh" hidden></div>
 <div id="player" hidden role="region" aria-label="Track player"><button id="pl-pp" class="plb" aria-label="Pause">❚❚</button><div class="plm"><div class="plt"><b id="pl-t"></b><span id="pl-p"></span></div><div class="pls"><span id="pl-c">0:00</span><input type="range" id="pl-seek" min="0" step="0.1" value="0" aria-label="Seek"><span id="pl-d">0:00</span></div></div><div class="plv"><label for="pl-vol" class="small mut">Vol</label><input type="range" id="pl-vol" min="0" max="300" step="5" value="100" aria-label="Volume, 0 to 300 percent"><span id="pl-vl">100%</span></div><button id="pl-b" class="plx" aria-label="Back 10 seconds">−10s</button><button id="pl-sp" class="plx" aria-label="Playback speed">1×</button><button id="pl-lp" class="plx" aria-label="Loop">Loop</button><button id="pl-x" class="plx" aria-label="Close player">✕</button></div>
 <div id="toast" hidden role="status"></div>
+<div id="gtip" hidden role="tooltip"></div>
 <div id="drop" hidden><div><b>Drop to add photos</b><span>Photos or whole folders. They all go into the slideshow.</span></div></div>
 <input type="file" id="pf" accept="image/*" multiple hidden>
-<script src="config.js?v=1796704002"></script>
+<script src="config.js?v=1796704324"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script type="module" src="https://cdn.jsdelivr.net/npm/emoji-picker-element@1.29.1/index.js"></script>
-<script src="app.js?v=1796704002"></script>
+<script src="app.js?v=1796704324"></script>
 </body>
 </html>

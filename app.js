@@ -93,7 +93,7 @@ function render(){
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
   if(r==='music')drawSongs();if(r==='faq')drawFaq();
 }
-window.addEventListener('hashchange',()=>{selCell=null;closeSheet();render();scrollTo(0,0)});
+window.addEventListener('hashchange',()=>{$('#gtip').hidden=true;selCell=null;closeSheet();render();scrollTo(0,0)});
 const addBtn=(act,label,ok=admin)=>ok?`<button class="ghost" data-act="${act}">+ ${esc(label)}</button>`:'';
 const head=(t,btns='')=>`<div class="hd"><h1>${esc(t)}</h1><span class="sp"></span>${btns}</div>`;
 
@@ -491,6 +491,17 @@ function gridHTML(p,id,cellFn){
   for(let s=0;s<per;s++){h+=`<div class="t">${s%2?'':esc(slotLabel(p,s))}</div>`;for(let d=0;d<cols.length;d++)h+=cellFn(d*per+s,s)}
   return h+'</div>';
 }
+function whoAt(p,i){
+  const resp=S.avail.map(d=>({uid:d.id,s:new Set((d.p||{})[p.id]||[])})).filter(r=>r.s.size);
+  const ids=new Set(resp.map(r=>r.uid));
+  return {yes:resp.filter(r=>r.s.has(i)).map(r=>nm(r.uid)).sort(),no:resp.filter(r=>!r.s.has(i)).map(r=>nm(r.uid)).sort(),
+    none:S.members.filter(m=>!ids.has(m.id)).map(m=>nm(m.id)).sort()};
+}
+function whoHTML(p,i){const cols=p.cols||[],per=Math.max(1,(p.toH-p.fromH)*2),w=whoAt(p,i);
+  return `<b>${esc(colName(p,cols[Math.floor(i/per)]))}, ${esc(slotLabel(p,i%per))}</b>
+   <div class="wl"><span class="done">Free (${w.yes.length})</span>${esc(w.yes.join(', ')||'Nobody')}</div>
+   <div class="wl"><span class="due">Not free (${w.no.length})</span>${esc(w.no.join(', ')||'Nobody')}</div>
+   ${w.none.length?`<div class="wl mut"><span>No response yet (${w.none.length})</span>${esc(w.none.join(', '))}</div>`:''}`}
 function vPoll(){
   const p=S.polls.find(x=>x.id===curPoll);if(!p)return `<a href="#when" class="link">← All polls</a>`+empty(R.polls?'That poll was removed.':'Loading poll…');
   const cols=p.cols||[],per=Math.max(1,(p.toH-p.fromH)*2),mine=new Set(myAvail(p.id));
@@ -499,8 +510,8 @@ function vPoll(){
   const best=[];for(let i=0;i<cols.length*per;i++){const c=cnt(i);if(c)best.push([i,c])}best.sort((a,b)=>b[1]-a[1]||a[0]-b[0]);
   const mineG=gridHTML(p,'mine',(i,s)=>`<div class="c ${mine.has(i)?'on':''} ${s%2?'':'hr'}" data-i="${i}" title="${esc(lab(i))}"></div>`);
   const grpG=gridHTML(p,'group',(i,s)=>{const c=cnt(i),pc=N?Math.round(c/N*100):0;return `<div class="c ${s%2?'':'hr'} ${selCell===i?'sel':''}" data-i="${i}" style="background:color-mix(in srgb,var(--cy) ${pc}%,var(--s2))" title="${c}/${N}"></div>`});
-  let who=`<p class="small mut">Tap a square to see who's free.</p>`;
-  if(selCell!=null){const y=resp.filter(r=>r.s.has(selCell)).map(r=>nm(r.uid)),n=resp.filter(r=>!r.s.has(selCell)).map(r=>nm(r.uid));who=`<div class="who"><b>${esc(lab(selCell))}</b><div><span class="done">Free (${y.length}):</span> ${esc(y.join(', ')||'nobody')}</div><div><span class="due">Not free (${n.length}):</span> ${esc(n.join(', ')||'nobody')}</div></div>`}
+  let who=`<p class="small mut">Hover over a square (or tap it on a phone) to see exactly who is and isn't free.</p>`;
+  if(selCell!=null)who=`<div class="who">${whoHTML(p,selCell)}</div>`;
   return `<a href="#when" class="link">← All polls</a>`+head(p.title,canLead()?`<button class="ghost" data-act="editPoll" data-id="${esc(p.id)}">Edit</button>`:'')+`<p class="mut" style="margin:-4px 0 18px">${p.mode==='week'?'General weekly availability':'Specific dates'} · ${N} responded${p.closed?' · closed':''}</p>
   <div class="pgrids"><div><h2 style="margin-bottom:6px">Your availability</h2><p class="small mut" style="margin:0 0 8px">${p.closed?'This poll is closed.':"Press and drag to paint when you're free. Drag over painted squares to erase."}</p><div class="gwrap">${mineG}</div></div>
   <div><h2 style="margin-bottom:6px">Group</h2><div class="legend">0/${N}<i></i>${N}/${N} free</div><div class="gwrap">${grpG}</div>${who}
@@ -780,7 +791,12 @@ document.addEventListener('pointerdown',e=>{
   e.preventDefault();painting=true;const set=new Set(myAvail(p.id)),i=+c.dataset.i;paint={pid:p.id,add:!set.has(i),set};apply(c);
 });
 function apply(c){const i=+c.dataset.i;paint.add?paint.set.add(i):paint.set.delete(i);c.classList.toggle('on',paint.add)}
-document.addEventListener('pointermove',e=>{if(!paint)return;const c=document.elementFromPoint(e.clientX,e.clientY)?.closest('#mine .c');if(c)apply(c)});
+document.addEventListener('pointermove',e=>{const tip=$('#gtip');
+  if(!paint&&e.pointerType==='mouse'){const g=e.target.closest?.('#group .c');const p=g&&S.polls.find(x=>x.id===curPoll);
+    if(p){const i=+g.dataset.i;if(tip.dataset.i!==String(i)){tip.innerHTML=whoHTML(p,i);tip.dataset.i=i}tip.hidden=false;
+      const r=tip.getBoundingClientRect(),x=Math.min(e.clientX+16,innerWidth-r.width-8),y=e.clientY+18+r.height>innerHeight?e.clientY-r.height-12:e.clientY+18;tip.style.left=x+'px';tip.style.top=Math.max(8,y)+'px'}
+    else if(!tip.hidden){tip.hidden=true;tip.dataset.i=''}}
+  if(!paint)return;const c=document.elementFromPoint(e.clientX,e.clientY)?.closest('#mine .c');if(c)apply(c)});
 const endPaint=async()=>{if(!paint)return;const {pid,set}=paint;paint=null;painting=false;
   try{await W('availability',sb.from('availability').upsert({poll_id:pid,user_id:me,slots:[...set].sort((a,b)=>a-b)}))}catch(err){toast(errMsg(err))}sched()};
 document.addEventListener('pointerup',endPaint);document.addEventListener('pointercancel',endPaint);
