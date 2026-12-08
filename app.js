@@ -298,19 +298,54 @@ function vProfile(){
   ${mine?'<div style="margin-top:24px"><button class="ghost" data-act="signout">Sign out</button></div>':''}`;
 }
 function vTree(){
-  const byId=Object.fromEntries(S.tree.map(n=>[n.id,n])),kids={},co={};
+  const head_=head('Family tree',`<button class="btn" data-act="addNode">+ Add someone</button>`)+`<p class="mut" style="margin:-4px 0 18px">Bigs and littles across every class, alumni included. Tap anyone to edit.</p>`;
+  if(!S.tree.length)return head_+empty('Start the tree: add the oldest big you know, then their littles.');
+  const byId=Object.fromEntries(S.tree.map(n=>[n.id,n]));
+  const B1=n=>byId[n.big]&&n.big!==n.id?n.big:null;
+  const B2=n=>B1(n)&&byId[n.big2]&&n.big2!==n.id&&n.big2!==n.big?n.big2:null;
   const srt=(a,b)=>String(a.cls||'').localeCompare(String(b.cls||''))||String(a.name).localeCompare(String(b.name));
-  for(const n of S.tree){const p=byId[n.big]&&n.big!==n.id?n.big:'';(kids[p]||(kids[p]=[])).push(n);
-    if(p&&byId[n.big2]&&n.big2!==n.id&&n.big2!==n.big)(co[n.big2]||(co[n.big2]=[])).push(n)}
-  const bigs=n=>[n.big,n.big2].filter(b=>byId[b]).map(b=>byId[b].name);
-  const seen=new Set();
-  const node=(n,root)=>{seen.add(n.id);
-    const ch=[...(kids[n.id]||[]).filter(c=>!seen.has(c.id)).map(c=>({c})),...(co[n.id]||[]).map(c=>({c,ghost:1}))].sort((a,b)=>srt(a.c,b.c));
-    const two=bigs(n).length>1;
-    return `<li><button class="tn ${root?'root':''}" id="tn-${esc(n.id)}" data-act="editNode" data-id="${esc(n.id)}"><b>${esc(n.name)}</b><span>${esc(n.cls||'')}</span>${two?`<em>${esc(bigs(n).join(' + '))}</em>`:''}</button>${ch.length?`<ul>${ch.map(x=>x.ghost?`<li><button class="tn ghost" data-act="jumpNode" data-id="${esc(x.c.id)}" title="Also ${esc(byId[x.c.big].name)}'s little"><b>${esc(x.c.name)}</b><span>co-little with ${esc(byId[x.c.big].name)} ↗</span></button></li>`:node(x.c)).join('')}</ul>`:''}</li>`};
-  let fams=(kids['']||[]).sort(srt).map(r=>`<div class="fam"><p class="famname">The ${esc(r.name)} line</p><div class="tree"><ul>${node(r,true)}</ul></div></div>`).join('');
-  const orphans=S.tree.filter(n=>!seen.has(n.id));if(orphans.length)fams+=orphans.map(r=>`<div class="fam"><div class="tree"><ul>${node(r,true)}</ul></div></div>`).join('');
-  return head('Family tree',`<button class="btn" data-act="addNode">+ Add someone</button>`)+`<p class="mut" style="margin:-4px 0 18px">Bigs and littles across every class, alumni included. A little can have two bigs: they show under both, with a dashed link card under the second. Tap anyone to edit.</p>`+(S.tree.length?fams:empty('Start the tree: add the oldest big you know, then their littles.'));
+  // which pairs of bigs share a little
+  const partner={};for(const n of S.tree){const a=B1(n),b=B2(n);if(a&&b){(partner[a]||(partner[a]=new Set)).add(b);(partner[b]||(partner[b]=new Set)).add(a)}}
+  // group a list of siblings into units: [A] or [A,B] when A and B share a little
+  const units=list=>{list=[...list].sort(srt);const used=new Set,out=[];
+    for(const n of list){if(used.has(n.id))continue;used.add(n.id);const p=list.find(m=>!used.has(m.id)&&partner[n.id]?.has(m.id));
+      if(p){used.add(p.id);out.push([n,p])}else out.push([n])}return out};
+  const placed=new Set;
+  const sumW=a=>a.reduce((t,c)=>t+c.w,0);
+  const build=u=>{u.forEach(n=>placed.add(n.id));const set=new Set(u.map(n=>n.id));
+    const k=S.tree.filter(c=>!placed.has(c.id)&&set.has(B1(c)));
+    const both=c=>u.length===2&&B2(c)&&set.has(B2(c));
+    const grp=list=>units(list).filter(cu=>cu.every(n=>!placed.has(n.id))).map(build);
+    if(u.length<2){const ch=grp(k);return {u,L:[],M:ch,R:[],w:Math.max(1,sumW(ch))}}
+    const L=grp(k.filter(c=>!both(c)&&B1(c)===u[0].id)),M=grp(k.filter(both)),R=grp(k.filter(c=>!both(c)&&B1(c)===u[1].id));
+    return {u,L,M,R,w:Math.max(2,2*Math.max(sumW(L),sumW(R))+sumW(M))}};
+  const rootList=S.tree.filter(n=>!B1(n));
+  const forest=units(rootList).map(build);
+  // anything left over (loops) becomes its own family
+  for(const n of S.tree)if(!placed.has(n.id))forest.push(build([n]));
+  const SW=184,RH=132,NW=164,NH=74,PAD=18,GAP=0.5;
+  const pos={},nodes=[],labels=[];let depthMax=0;
+  const place=(t,x0,d)=>{depthMax=Math.max(depthMax,d);const cx=x0+t.w/2;
+    t.u.forEach((n,k)=>{const x=t.u.length===2?cx+(k?0.5:-0.5):cx;pos[n.id]={x,y:d};nodes.push(n)});
+    const wM=sumW(t.M);let x=cx-wM/2;for(const c of t.M){place(c,x,d+1);x+=c.w}
+    x=cx-wM/2-sumW(t.L);for(const c of t.L){place(c,x,d+1);x+=c.w}
+    x=cx+wM/2;for(const c of t.R){place(c,x,d+1);x+=c.w}};
+  let x=0;for(const t of forest){labels.push({x:x+t.w/2,name:t.u.map(n=>n.name.split(' ')[0]).join(' & ')});place(t,x,0);x+=t.w+GAP}
+  const W=x*SW+PAD*2,H=(depthMax+1)*RH+40;
+  const X=v=>PAD+v*SW,Y=d=>40+d*RH;
+  let lines='',defs='',gi=0;
+  for(const n of nodes){const a=B1(n),b=B2(n),p=pos[n.id];if(!a)continue;
+    const cx=X(p.x),cy=Y(p.y);
+    for(const big of [a,b].filter(Boolean)){const q=pos[big];if(!q)continue;const bx=X(q.x),by=Y(q.y)+NH;
+      if(b){const g='cog'+(gi++);defs+=`<linearGradient id="${g}" gradientUnits="userSpaceOnUse" x1="${bx}" y1="${by}" x2="${cx}" y2="${cy}"><stop offset="0" stop-color="${big===a?'#2be4ee':'#ff3fc8'}"/><stop offset="1" stop-color="#d4d4d8"/></linearGradient>`;const pa=pos[a],pb=pos[b],adj=pa&&pb&&pa.y===pb.y&&Math.abs(pa.x-pb.x)===1;
+        lines+=adj?`<line x1="${bx}" y1="${by}" x2="${cx}" y2="${cy}" class="co" stroke="url(#${g})"/>`:`<path class="co far" d="M${bx} ${by}C${bx} ${by+60} ${cx} ${cy-60} ${cx} ${cy}" stroke="url(#${g})"/>`}
+      else{const my=(by+cy)/2;lines+=`<path d="M${bx} ${by}V${my}H${cx}V${cy}" />`}}}
+  const isRoot=id=>!B1(byId[id]);
+  return head_+`<div class="fam"><div class="tcanvas" style="width:${W}px;height:${H}px">
+   <svg width="${W}" height="${H}" aria-hidden="true"><defs>${defs}</defs>${lines}</svg>
+   ${labels.map(l=>`<p class="famname" style="left:${X(l.x)}px">The ${esc(l.name)} line</p>`).join('')}
+   ${nodes.map(n=>{const p=pos[n.id];return `<button class="tn ${isRoot(n.id)?'root':''}" id="tn-${esc(n.id)}" style="left:${X(p.x)-NW/2}px;top:${Y(p.y)}px;width:${NW}px;height:${NH}px" data-act="editNode" data-id="${esc(n.id)}"><b>${esc(n.name)}</b><span>${esc(n.cls||'')}</span></button>`}).join('')}
+  </div></div>`;
 }
 function vForms(){
   const fs=[...S.forms].sort((a,b)=>String(a.due||'9').localeCompare(String(b.due||'9')));
