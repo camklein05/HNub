@@ -602,26 +602,64 @@ function annSheet(a={}){
   {submit:a.id?'Save':'Post',onSubmit:fd=>W('announcements',sb.from('announcements').upsert({id:a.id||uuid(),title:gv(fd,'title'),body:gv(fd,'body'),pinned:!!fd.get('pinned'),by:a.by||me})),
    onDelete:a.id?()=>W('announcements',sb.from('announcements').delete().eq('id',a.id)):null});
 }
-function parseQs(txt){return txt.split('\n').map(l=>l.trim()).filter(Boolean).map((l,i)=>{const p=l.split('|').map(x=>x.trim()).filter(Boolean);return p.length>1?{id:'q'+i,label:p[0],opts:p.slice(1)}:{id:'q'+i,label:p[0]}})}
+const QTYPES=[['short','Short answer'],['long','Paragraph'],['choice','Multiple choice'],['checks','Checkboxes'],['yesno','Yes / No'],['date','Date']];
+const hasOpts=t=>t==='choice'||t==='checks';
+const normQ=q=>({id:q.id||'q'+uuid().slice(0,8),label:q.label||'',type:q.type||(q.opts?'choice':'long'),opts:q.opts||[],required:!!q.required});
+const ansText=v=>Array.isArray(v)?v.join(', '):String(v??'');
 function formSheet(f={}){
-  const qs=(f.fields||[]).map(q=>q.opts?[q.label,...q.opts].join(' | '):q.label).join('\n');
-  sheet(f.id?'Edit form':'New form',fld('Title','title',f.title,'text','required placeholder="Spring tour forms"')+area('Instructions','desc',f.desc)+fld('Due date','due',f.due,'date')+
-   area('Questions (one per line)','qs',qs,'placeholder="T-shirt size | XS | S | M | L | XL\nDietary restrictions\nEmergency contact"')+`<p class="help">Add " | option | option" after a question to make it multiple choice. Leave empty for a simple "mark as done" task.</p>`+chk('Closed (no more responses)','closed',f.closed),
-  {onSubmit:fd=>W('forms',sb.from('forms').upsert({id:f.id||uuid(),title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:parseQs(gv(fd,'qs')),closed:!!fd.get('closed')})),
+  let qs=(f.fields||[]).map(normQ);
+  const qCard=(q,k)=>`<div class="qcard" data-k="${k}">
+    <div class="qtop"><span class="qn">${k+1}</span><input class="qlabel" data-f="label" value="${esc(q.label)}" placeholder="Question" aria-label="Question ${k+1}">
+      <select data-f="type" aria-label="Answer type">${QTYPES.map(([v,l])=>`<option value="${v}" ${q.type===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    ${hasOpts(q.type)?`<div class="qopts">${q.opts.map((o,n)=>`<div class="qopt"><span class="qmark ${q.type==='checks'?'sq':''}"></span><input data-o="${n}" value="${esc(o)}" placeholder="Option ${n+1}" aria-label="Option ${n+1}"><button type="button" class="x sm" data-qa="delopt" data-o="${n}" aria-label="Remove option">×</button></div>`).join('')}<button type="button" class="link small" data-qa="addopt">+ Add option</button></div>`:''}
+    <div class="qbot"><label class="sw"><input type="checkbox" data-f="required" ${q.required?'checked':''}><span></span>Required</label><span class="sp"></span>
+      <button type="button" class="ghost small" data-qa="up" ${k?'':'disabled'} aria-label="Move up">↑</button><button type="button" class="ghost small" data-qa="down" ${k<qs.length-1?'':'disabled'} aria-label="Move down">↓</button><button type="button" class="ghost small danger" data-qa="del">Delete</button></div></div>`;
+  const draw=()=>{$('#qb').innerHTML=qs.length?qs.map(qCard).join(''):`<div class="empty small">No questions: members will just tick “I've done this.” Add questions to collect answers.</div>`};
+  sheet(f.id?'Edit form':'New form',fld('Title','title',f.title,'text','required placeholder="Spring tour forms"')+area('Instructions (optional)','desc',f.desc,'style="min-height:60px"')+`<div class="two">${fld('Due date (optional)','due',f.due,'date')}<div></div></div>`+
+   `<p style="margin:22px 0 8px;font-weight:600">Questions</p><div id="qb"></div><button type="button" class="ghost" id="addq" style="margin-top:10px">+ Add question</button>`+chk('Closed (no more responses)','closed',f.closed),
+  {wide:true,onSubmit:fd=>{
+    qs=qs.map(q=>({...q,label:q.label.trim(),opts:hasOpts(q.type)?q.opts.map(o=>o.trim()).filter(Boolean):[]}));
+    const bad=qs.findIndex(q=>!q.label);if(bad>=0)throw{message:`Question ${bad+1} needs some text.`};
+    const few=qs.findIndex(q=>hasOpts(q.type)&&q.opts.length<2);if(few>=0)throw{message:`Question ${few+1} needs at least two options.`};
+    return W('forms',sb.from('forms').upsert({id:f.id||uuid(),title:gv(fd,'title'),descr:gv(fd,'desc'),due:nul(gv(fd,'due')),fields:qs.map(q=>({id:q.id,label:q.label,type:q.type,...(hasOpts(q.type)?{opts:q.opts}:{}),required:q.required})),closed:!!fd.get('closed')}))},
    onDelete:f.id?()=>W('forms',sb.from('forms').delete().eq('id',f.id)):null});
+  draw();
+  $('#addq').onclick=()=>{qs.push(normQ({type:'short'}));draw();$('#qb .qcard:last-child .qlabel').focus()};
+  const qb=$('#qb');
+  qb.addEventListener('input',e=>{const c=e.target.closest('.qcard');if(!c)return;const q=qs[+c.dataset.k];
+    if(e.target.dataset.f==='label')q.label=e.target.value;else if(e.target.dataset.o!=null)q.opts[+e.target.dataset.o]=e.target.value});
+  qb.addEventListener('change',e=>{const c=e.target.closest('.qcard');if(!c)return;const q=qs[+c.dataset.k];
+    if(e.target.dataset.f==='type'){q.type=e.target.value;if(hasOpts(q.type)&&q.opts.length<2)q.opts=[...q.opts,'',''].slice(0,Math.max(2,q.opts.length));draw()}
+    if(e.target.dataset.f==='required')q.required=e.target.checked});
+  qb.addEventListener('click',e=>{const b=e.target.closest('[data-qa]');if(!b)return;const c=b.closest('.qcard'),k=+c.dataset.k,q=qs[k],a=b.dataset.qa;
+    if(a==='del')qs.splice(k,1);if(a==='up'&&k)[qs[k-1],qs[k]]=[qs[k],qs[k-1]];if(a==='down'&&k<qs.length-1)[qs[k+1],qs[k]]=[qs[k],qs[k+1]];
+    if(a==='addopt'){q.opts.push('');draw();c.parentElement&&$(`#qb .qcard[data-k="${k}"] .qopt:last-of-type input`)?.focus();return}
+    if(a==='delopt')q.opts.splice(+b.dataset.o,1);draw()});
 }
 function fillSheet(f){
-  const r=myResp(f.id)||{},a=r.a||{},qs=f.fields||[];
-  sheet(f.title,(f.desc?`<p style="white-space:pre-wrap;margin-top:0">${esc(f.desc)}</p>`:'')+(qs.length?qs.map(q=>q.opts?sel(q.label,q.id,[['','Choose…'],...q.opts.map(o=>[o,o])],a[q.id]||''):area(q.label,q.id,a[q.id]||'','style="min-height:54px"')).join(''):chk("I've done this",'done',r.at)),
-  {submit:qs.length?'Submit':'Save',onSubmit:async fd=>{
+  const r=myResp(f.id)||{},a=r.a||{},qs=(f.fields||[]).map(normQ);
+  const lab=q=>`${esc(q.label)}${q.required?' <span class="req" aria-label="required">*</span>':''}`;
+  const field=q=>{const v=a[q.id];
+    if(q.type==='short')return `<label class="f">${lab(q)}<input name="${q.id}" value="${esc(ansText(v))}" ${q.required?'data-req':''}></label>`;
+    if(q.type==='date')return `<label class="f">${lab(q)}<input type="date" name="${q.id}" value="${esc(ansText(v))}" ${q.required?'data-req':''}></label>`;
+    if(q.type==='long')return `<label class="f">${lab(q)}<textarea name="${q.id}" style="min-height:70px" ${q.required?'data-req':''}>${esc(ansText(v))}</textarea></label>`;
+    const opts=q.type==='yesno'?['Yes','No']:q.opts,multi=q.type==='checks',sel=new Set(Array.isArray(v)?v:[v]);
+    return `<fieldset class="fq" ${q.required?'data-req':''} data-q="${q.id}"><legend>${lab(q)}</legend>${opts.map(o=>`<label class="fo"><input type="${multi?'checkbox':'radio'}" name="${q.id}" value="${esc(o)}" ${sel.has(o)?'checked':''}>${esc(o)}</label>`).join('')}</fieldset>`};
+  sheet(f.title,(f.desc?`<p style="white-space:pre-wrap;margin-top:0">${esc(f.desc)}</p>`:'')+(qs.some(q=>q.required)?'<p class="small mut" style="margin:0 0 4px"><span class="req">*</span> Required</p>':'')+(qs.length?qs.map(field).join(''):chk("I've done this",'done',r.at)),
+  {submit:qs.length?'Submit':'Save',onSubmit:async(fd,form)=>{
     if(!qs.length&&!fd.get('done'))return W('responses',sb.from('responses').delete().match({form_id:f.id,user_id:me}));
-    const ans={};for(const q of qs)ans[q.id]=gv(fd,q.id);
+    const ans={};for(const q of qs)ans[q.id]=q.type==='checks'?fd.getAll(q.id).map(String):gv(fd,q.id);
+    form.querySelectorAll('.missing').forEach(el=>el.classList.remove('missing'));
+    const miss=qs.filter(q=>q.required&&!(Array.isArray(ans[q.id])?ans[q.id].length:String(ans[q.id]).trim()));
+    if(miss.length){miss.forEach(q=>(form.querySelector(`[data-q="${q.id}"]`)||form.querySelector(`[name="${q.id}"]`)?.closest('label'))?.classList.add('missing'));
+      const first=form.querySelector('.missing');first?.scrollIntoView({block:'center',behavior:'smooth'});
+      throw{message:`Please answer the required question${miss.length>1?'s':''} (${miss.length}).`}}
     await W('responses',sb.from('responses').upsert({form_id:f.id,user_id:me,answers:ans,at:new Date().toISOString()}))}});
 }
 function respSheet(f){
   const qs=f.fields||[],rows=S.responses.filter(d=>(d.f||{})[f.id]).map(d=>({uid:d.id,...d.f[f.id]})),missing=S.members.filter(m=>!rows.find(r=>r.uid===m.id));
-  const csv=[['Name',...qs.map(q=>q.label),'Submitted'],...rows.map(r=>[nm(r.uid),...qs.map(q=>(r.a||{})[q.id]||''),r.at||''])].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
-  sheet(`Responses: ${f.title}`,`<div style="overflow-x:auto"><table><thead><tr><th>Name</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}${qs.length?'':'<th>Done</th>'}</tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(nm(r.uid))}</td>${qs.map(q=>`<td>${esc((r.a||{})[q.id]||'')}</td>`).join('')}${qs.length?'':'<td class="done">✓</td>'}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
+  const csv=[['Name',...qs.map(q=>q.label),'Submitted'],...rows.map(r=>[nm(r.uid),...qs.map(q=>ansText((r.a||{})[q.id])),r.at||''])].map(row=>row.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  sheet(`Responses: ${f.title}`,`<div style="overflow-x:auto"><table><thead><tr><th>Name</th>${qs.map(q=>`<th>${esc(q.label)}</th>`).join('')}${qs.length?'':'<th>Done</th>'}</tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(nm(r.uid))}</td>${qs.map(q=>`<td>${esc(ansText((r.a||{})[q.id]))}</td>`).join('')}${qs.length?'':'<td class="done">✓</td>'}</tr>`).join('')||`<tr><td colspan="9" class="mut">No responses yet.</td></tr>`}</tbody></table></div>
    <h3 style="margin:18px 0 6px">Still waiting on (${missing.length})</h3><p style="margin:0">${esc(missing.map(m=>nm(m.id)).join(', ')||'Nobody: everyone on the roster is done!')}</p>`,{wide:true,extra:`<button type="button" class="ghost" id="cpcsv">Copy as CSV</button>`});
   $('#cpcsv').onclick=async e=>{try{await navigator.clipboard.writeText(csv);e.target.textContent='Copied ✓'}catch(_){e.target.textContent='Copy failed'}};
 }

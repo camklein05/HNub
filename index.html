@@ -273,6 +273,23 @@ body.playing main{padding-bottom:150px}body.playing #toast{bottom:96px}
 #gtip{position:fixed;z-index:30;pointer-events:none;max-width:300px;background:rgba(26,26,31,.97);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px;box-shadow:0 10px 30px rgba(0,0,0,.5),-2px 0 0 var(--cy),2px 0 0 var(--mg)}
 #gtip b,.who b{display:block;margin-bottom:4px}.wl{margin-top:4px;line-height:1.4}.wl span{display:block;font-size:12px;font-weight:600}
 #group .c:hover{outline:2px solid var(--ink);outline-offset:-1px}
+.qcard{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px;background:var(--bg);border-left:3px solid var(--cy)}
+.qtop{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.qn{width:26px;height:26px;border-radius:50%;background:var(--s2);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
+.qtop .qlabel{flex:1;min-width:180px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--s1);font-size:16px}
+.qtop select,.qcard .qopt input{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--s1);font-size:15px}
+.qopts{margin:8px 0 0 34px}.qopt{display:flex;align-items:center;gap:8px;margin-bottom:6px}.qopt input{flex:1;min-width:0}
+.qmark{width:16px;height:16px;border:1.5px solid var(--mut);border-radius:50%;flex:none}.qmark.sq{border-radius:4px}
+.x.sm{width:32px;height:32px;font-size:16px;flex:none}
+.qbot{display:flex;align-items:center;gap:6px;margin-top:10px;flex-wrap:wrap}.qbot .sp{flex:1}.qbot .ghost{min-height:34px;padding:4px 12px}.qbot .ghost:disabled{opacity:.35;cursor:default}
+.sw{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;cursor:pointer}.sw input{position:absolute;opacity:0}
+.sw span{width:36px;height:20px;border-radius:999px;background:var(--s2);border:1px solid var(--line);position:relative;transition:background .15s}
+.sw span::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--mut);transition:transform .15s}
+.sw input:checked+span{background:var(--mg);border-color:var(--mg)}.sw input:checked+span::after{transform:translateX(16px);background:#fff}.sw input:focus-visible+span{outline:2px solid var(--cy)}
+.req{color:var(--mg);font-weight:700}
+fieldset.fq{border:0;padding:0;margin:14px 0 0}fieldset.fq legend{font-weight:500;font-size:13.5px;color:#d4d4d8;padding:0;margin-bottom:6px}
+.fo{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;cursor:pointer;font-size:15px}.fo input{width:18px;height:18px;accent-color:var(--cy)}
+.fo:has(input:checked){border-color:var(--cy)}
+.missing{outline:2px solid var(--bad);outline-offset:4px;border-radius:10px}
 .trow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.trow b{width:120px;font-weight:600;font-size:14px}.trow .tname{flex:1;min-width:120px;overflow-wrap:anywhere}
 .follow{position:sticky;top:0;z-index:1;background:var(--s1);margin:0 0 10px;padding:4px 0 8px;align-items:center}
 body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh - 124px)}body.playing .pdfv{height:calc(100vh - 330px);min-height:260px}
@@ -285,9 +302,9 @@ body.playing .sh{padding-bottom:96px}body.playing .sheet{max-height:calc(100vh -
 <div id="gtip" hidden role="tooltip"></div>
 <div id="drop" hidden><div><b>Drop to add photos</b><span>Photos or whole folders. They all go into the slideshow.</span></div></div>
 <input type="file" id="pf" accept="image/*" multiple hidden>
-<script src="config.js?v=1796704324"></script>
+<script src="config.js?v=1796704593"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script type="module" src="https://cdn.jsdelivr.net/npm/emoji-picker-element@1.29.1/index.js"></script>
-<script src="app.js?v=1796704324"></script>
+<script src="app.js?v=1796704593"></script>
 </body>
 </html>
