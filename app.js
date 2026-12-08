@@ -245,20 +245,22 @@ function vHome(){
   ${todo.map(f=>`<div class="card row"><div><b>${esc(f.title)}</b>${f.due?`<div class="small ${f.due<today()?'due':'mut'}">Due ${esc(fmtDay(f.due))}</div>`:''}</div><span class="sp"></span><button class="btn" data-act="fill" data-id="${esc(f.id)}">Fill out</button></div>`).join('')}
   ${polls.map(p=>`<div class="card row"><div><b>${esc(p.title)}</b><div class="small mut">Mark when you're free</div></div><span class="sp"></span><a class="btn" href="#poll-${esc(p.id)}">Add times</a></div>`).join('')}
   ${els.map(e=>`<div class="card row"><div><b>Election: ${esc(e.position)}</b><div class="small mut">Watch the speeches</div></div><span class="sp"></span><a class="ghost" href="#elections">Open</a></div>`).join('')}
+  ${isPrez?S.events.filter(e=>e.date===today()&&isReh(e)).map(e=>`<div class="card row" style="border-color:var(--cy)"><div><b>Take attendance</b><div class="small mut">${esc(e.title)} today${e.start?' · '+esc(fmtHM(e.start)):''}</div></div><span class="sp"></span><button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">Open</button></div>`).join(''):''}
   ${admin&&S.conf.some(c=>c.status==='pending')?`<div class="card row"><div><b>Conflict requests</b><div class="small mut">${S.conf.filter(c=>c.status==='pending').length} waiting for review</div></div><span class="sp"></span><a class="btn" href="#conflicts">Review</a></div>`:''}
   ${!todo.length&&!polls.length&&!els.length&&!(admin&&S.conf.some(c=>c.status==='pending'))?empty("You're all caught up."):''}
   <div class="hd" style="margin-top:28px"><h2>Announcements</h2><span class="sp"></span>${addBtn('addAnn','Post')}</div>
   ${ann.length?ann.map(a=>`<article class="card ann">${a.pinned?'<div class="pin">PINNED</div>':''}<h3>${esc(a.title)}</h3><div class="small mut">${a.at?esc(new Date(a.at).toLocaleDateString([],{month:'short',day:'numeric'})):''}${a.by?' · '+esc(nm(a.by)):''}</div>${a.body?`<p>${esc(a.body)}</p>`:''}${admin?`<button class="link" data-act="editAnn" data-id="${esc(a.id)}">Edit</button>`:''}</article>`).join(''):empty('No announcements yet.')}</section></div>`;
 }
-function attStats(uid){const e=(docOf('att',uid).e)||{};const c={p:0,l:0,x:0,a:0};for(const id in e)if(c[e[id]]!=null&&S.events.some(v=>v.id===id))c[e[id]]++;const n=c.p+c.l+c.a;c.rate=n?Math.round((c.p+c.l)/n*100):null;return c}
+const isReh=e=>/rehearsal/i.test(e?.title||'');
+function attStats(uid){const e=(docOf('att',uid).e)||{};const c={p:0,l:0,x:0,a:0};for(const id in e)if(c[e[id]]!=null&&S.events.some(v=>v.id===id&&isReh(v)))c[e[id]]++;const n=c.p+c.l+c.a;c.rate=n?Math.round((c.p+c.l)/n*100):null;return c}
 function vAtt(){
-  const past=S.events.filter(e=>e.date<=today()).sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||'')));
+  const past=S.events.filter(e=>e.date<=today()&&isReh(e)).sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||'')));
   const rows=admin?[...S.members].sort(byName):(mem(me)?[mem(me)]:[]),my=attStats(me);
   let out=head('Attendance');
   if(!admin)out+=`<div class="card row" style="margin-bottom:22px"><div><div class="small mut">Your attendance</div><div class="big">${my.rate==null?'—':my.rate+'%'}</div></div><span class="sp"></span><div class="small mut">${my.p} present · ${my.l} late · ${my.x} excused · ${my.a} absent</div></div>`;
   out+=`<section><h2 style="margin-bottom:10px">${admin?'Everyone':'Your record'}</h2>${rows.length?`<div class="card" style="padding:4px 8px;overflow-x:auto"><table><thead><tr><th>Name</th><th class="n">Present</th><th class="n">Late</th><th class="n">Excused</th><th class="n">Absent</th><th class="n">Rate</th><th></th></tr></thead><tbody>${rows.map(m=>{const c=attStats(m.id);return `<tr><td><b style="font-weight:500">${esc(nm(m.id))}</b>${nick(m.id)?'<br>'+nick(m.id):''}</td><td class="n">${c.p}</td><td class="n">${c.l}</td><td class="n">${c.x}</td><td class="n">${c.a}</td><td class="n">${c.rate==null?'—':c.rate+'%'}</td><td style="width:90px"><div class="bar"><i style="width:${c.rate||0}%"></i></div></td></tr>`}).join('')}</tbody></table></div><p class="small mut">Rate counts present and late; excused absences don't count against anyone.</p>`:empty('Nobody has signed up yet.')}</section>`;
-  out+=`<section><h2 style="margin-bottom:10px">Past events</h2>${past.length?past.map(e=>{const t={p:0,l:0,x:0,a:0};for(const d of S.att){const v=(d.e||{})[e.id];if(t[v]!=null)t[v]++}const mine=(myDoc('att').e||{})[e.id];
-    return `<div class="card row"><div><span class="tag t-${esc(e.type)}">${esc(TYPES[e.type]||'Event')}</span><b style="display:block">${esc(e.title)}</b><div class="small mut">${esc(fmtDay(e.date))}${admin?` · ${t.p} present · ${t.l} late · ${t.x} excused · ${t.a} absent`:mine?' · You: '+esc(Object.fromEntries(ATT)[mine]):''}</div></div><span class="sp"></span>${admin?`<button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">Take attendance</button>`:''}</div>`}).join(''):empty('Attendance shows up here once events have happened.')}</section>`;
+  out+=`<section><h2 style="margin-bottom:10px">Rehearsals</h2>${past.length?past.map(e=>{const t={p:0,l:0,x:0,a:0};for(const d of S.att){const v=(d.e||{})[e.id];if(t[v]!=null)t[v]++}const mine=(myDoc('att').e||{})[e.id];
+    return `<div class="card row"><div><span class="tag t-${esc(e.type)}">${esc(TYPES[e.type]||'Event')}</span><b style="display:block">${esc(e.title)}</b><div class="small mut">${esc(fmtDay(e.date))}${admin?` · ${t.p} present · ${t.l} late · ${t.x} excused · ${t.a} absent`:mine?' · You: '+esc(Object.fromEntries(ATT)[mine]):''}</div></div><span class="sp"></span>${isPrez?`<button class="btn" data-act="takeAtt" data-id="${esc(e.id)}">${t.p+t.l+t.x+t.a?'Edit attendance':'Take attendance'}</button>`:''}</div>`}).join(''):empty('Rehearsals show up here on the day they happen.')}</section>`;
   return out;
 }
 function vMusic(){
@@ -446,7 +448,7 @@ function confSheet(){
 }
 async function decideConf(id,status){const c=S.conf.find(x=>x.id===id);if(!c)return;
   try{await W('conflicts',sb.from('conflicts').update({status,decided_by:status==='pending'?null:me}).eq('id',id));
-    if(c.kind==='absent'){const cur=(docOf('att',c.user_id).e||{})[c.event_id];
+    if(c.kind==='absent'&&isPrez){const cur=(docOf('att',c.user_id).e||{})[c.event_id];
       if(status==='approved'&&!cur)await W('attendance',sb.from('attendance').upsert({event_id:c.event_id,user_id:c.user_id,status:'x'}));
       if(status!=='approved'&&cur==='x')await W('attendance',sb.from('attendance').delete().match({event_id:c.event_id,user_id:c.user_id}))}
   }catch(e){toast(errMsg(e))}}
@@ -713,9 +715,9 @@ function attSheet(ev){
   const ms=[...S.members].sort(byName);
   const cur=uid=>(docOf('att',uid).e||{})[ev.id];
   sheet(`Attendance: ${ev.title}`,`<p class="small mut" style="margin-top:0">${esc(fmtDay(ev.date))} · taps save instantly.</p>`+(ms.length?ms.map(m=>`<div class="attrow"><b>${esc(nm(m.id))} ${nick(m.id)}${(()=>{const c=S.conf.find(c=>c.user_id===m.id&&c.event_id===ev.id&&c.status==='approved');return c?` <span class="st st-approved">${esc(KIND[c.kind])}</span>`:''})()}</b><span class="seg">${ATT.map(([k,l])=>`<button type="button" data-act="mark" data-id="${esc(ev.id)}" data-u="${esc(m.id)}" data-v="${k}" class="${cur(m.id)===k?'on':''}">${l}</button>`).join(' ')}</span></div>`).join(''):empty('Nobody is on the roster yet.')),
-  {extra:ms.length?`<button type="button" class="ghost" id="allp">Mark the rest present</button>`:''});
-  const b=$('#allp');if(b)b.onclick=async()=>{b.disabled=true;const rows=ms.filter(m=>!cur(m.id)).map(m=>({event_id:ev.id,user_id:m.id,status:'p'}));
-    try{if(rows.length)await W('attendance',sb.from('attendance').upsert(rows));rows.forEach(r=>document.querySelector(`[data-act=mark][data-u="${CSS.escape(r.user_id)}"][data-v=p]`)?.classList.add('on'));b.textContent='Done ✓'}catch(e){$('#sherr').textContent=errMsg(e)}};
+  {extra:ms.length?`<button type="button" class="ghost" id="allp">Mark the rest present</button><span class="small mut">(approved absences become Excused)</span>`:''});
+  const b=$('#allp');if(b)b.onclick=async()=>{b.disabled=true;const exc=id=>S.conf.some(c=>c.user_id===id&&c.event_id===ev.id&&c.status==='approved'&&c.kind==='absent');const rows=ms.filter(m=>!cur(m.id)).map(m=>({event_id:ev.id,user_id:m.id,status:exc(m.id)?'x':'p'}));
+    try{if(rows.length)await W('attendance',sb.from('attendance').upsert(rows));rows.forEach(r=>document.querySelector(`[data-act=mark][data-u="${CSS.escape(r.user_id)}"][data-v=${r.status}]`)?.classList.add('on'));b.textContent='Done ✓'}catch(e){$('#sherr').textContent=errMsg(e)}};
 }
 function nodeSheet(n={}){
   const desc=id=>{const out=new Set([id]);let grew=true;while(grew){grew=false;for(const x of S.tree)if((out.has(x.big)||out.has(x.big2))&&!out.has(x.id)){out.add(x.id);grew=true}}return out};
@@ -764,7 +766,7 @@ document.addEventListener('click',async e=>{
   if(['addForm','editForm','addPoll','editPoll'].includes(a)&&!canLead()){toast('Only the President or Vice President can do that.');return}
   ({addEvent:()=>evSheet(),editEvent:()=>evSheet(find('events')),addSong:()=>songSheet(),editSong:()=>songSheet(find('songs')),addAnn:()=>annSheet(),editAnn:()=>annSheet(find('ann')),
     addForm:()=>formSheet(),editForm:()=>formSheet(find('forms')),fill:()=>fillSheet(find('forms')),resp:()=>respSheet(find('forms')),
-    addElection:()=>elSheet(),editElection:()=>elSheet(find('elections')),run:()=>runSheet(find('elections')),takeAtt:()=>attSheet(find('events')),
+    addElection:()=>elSheet(),editElection:()=>elSheet(find('elections')),run:()=>runSheet(find('elections')),takeAtt:()=>isPrez?attSheet(find('events')):toast('Only the President takes attendance.'),
     addPoll:()=>pollSheet(),editPoll:()=>pollSheet(find('polls')),editMe:()=>meSheet(),settings:()=>setSheet(),
     addNode:()=>nodeSheet(),jumpNode:()=>{const el=document.getElementById('tn-'+id);if(el){el.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')}},editNode:()=>nodeSheet(find('tree')),ask:()=>askSheet(),addFaq:()=>faqSheet(),editFaq:()=>faqSheet(find('faq')),answer:()=>faqSheet(find('ask'),true)})[a]?.();
 });
