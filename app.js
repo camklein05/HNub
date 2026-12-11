@@ -377,13 +377,14 @@ function vFun(){
    ${f&&!seen?`<p class="whoq" style="margin:0 0 14px;font-size:17px">Who has to do today's task?</p><button class="btn big" data-act="spin" ${spinning?'disabled':''}>${spinning?'Spinning…':'Spin the wheel'}</button>`:''}
    <div id="funres">${result}</div></div></div>
    ${lead?spinActivity():''}
-   ${hist.length?`<section><h2 style="margin-bottom:10px">Earlier this week</h2>${hist.map(d=>`<div class="card row" style="flex-wrap:nowrap">${avatar(d.user_id)}<div style="flex:1"><div class="small mut">${esc(fmtDay(d.day))}</div><b>${esc(nm(d.user_id))}</b><div class="small" style="color:#d4d4d8">${esc(d.task)}</div></div></div>`).join('')}</section>`:''}
+   ${hist.length?`<section><h2 style="margin-bottom:10px">Earlier this week</h2>${hist.map(d=>`<div class="card row" style="flex-wrap:nowrap">${avatar(d.user_id)}<div style="flex:1"><div class="small mut">${esc(fmtDay(d.day))}</div><b>${esc(nm(d.user_id))}</b><div class="small" style="color:#d4d4d8">${esc(d.task)}</div></div>${d.done_at?'<span class="fdone sm">✓ Done</span>':''}</div>`).join('')}</section>`:''}
 `;
 }
 function funResult(f){
   const mine=f.user_id===me;
   return `<div class="funres ${mine?'me':''}">${avatar(f.user_id,'lg')}<div class="small" style="letter-spacing:.06em;font-weight:700;color:var(--warn);margin-top:10px">${mine?"IT'S YOU!":"TODAY'S PICK"}</div>
    <h2>${esc(nm(f.user_id))}</h2>${nick(f.user_id)}<p class="task">${esc(f.task)}</p>
+   ${f.done_at?`<div class="fdone">✓ Done! ${mine?'Thank you.':''}</div>`:mine?`<button class="btn fdo" data-act="funTaskDone">I did it ✓</button><div class="small mut" style="margin:8px 0 4px">HNub will bug you every 2 hours until you tap this.</div>`:lead?`<button class="link small" data-act="funTaskDone">Mark as done</button>`:'<div class="small mut" style="margin-bottom:6px">Not done yet…</div>'}
    ${funLocked()||document.body.classList.contains('gated')?`<button class="btn" data-act="funDone">Continue to HNub</button>`:`<button class="ghost small" data-act="spin">Watch it spin again</button>`}</div>`;
 }
 function spinWheel(){
@@ -1325,6 +1326,9 @@ document.addEventListener('click',async e=>{
   if(a==='iccaMove'){const d=iccaData(),set=d.set.filter(x=>S.songs.some(s=>s.id===x.song_id)),i=+b.dataset.i,j=i+ +b.dataset.v;if(j<0||j>=set.length)return;[set[i],set[j]]=[set[j],set[i]];try{await saveIcca({set:set.map(x=>({song_id:x.song_id}))})}catch(err){toast(errMsg(err))}return}
   if(a==='spin')return spinWheel();
   if(a==='members')return membersSheet();
+  if(a==='funTaskDone'){const f=funToday();if(!f)return;b.disabled=true;const {error}=await sb.rpc('fun_mark_done',{d:f.day});
+    if(error){b.disabled=false;toast(/fun_mark_done|function/i.test(error.message)?'Marking tasks done needs a quick database update first: run fun-nag.sql in Supabase.':errMsg(error));return}
+    await load('fun_days');toast(f.user_id===me?'Done! The nagging stops now.':'Marked as done.');return}
   if(a==='mixOpen'){const s=S.songs.find(x=>x.id===id);if(s)mixOpen(s,b);return}
   if(a==='addLetter')return letterSheet();
   if(a==='editLetter')return letterSheet((R.letters||[]).find(l=>l.id===id));

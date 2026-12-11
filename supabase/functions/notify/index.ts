@@ -173,6 +173,19 @@ Deno.serve(async req => {
       return json({ sent });
     }
 
+    // every 2 hours (11 AM – 9 PM Nashville time) bug whoever got today's Fun Wheel task until they tap "I did it"
+    if (kind === "fun_nag") {
+      if (!(await cronOk())) return json({ error: "forbidden" }, 403);
+      const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hour12: false }));
+      if (![11, 13, 15, 17, 19, 21].includes(hour) && !body.force) return json({ skipped: "not a nag hour" });
+      const day = chicagoDay();
+      const { data: f } = await db.from("fun_days").select("*").eq("day", day).maybeSingle();
+      if (!f?.user_id || f.done_at) return json({ skipped: f?.done_at ? "already done" : "no pick yet" });
+      if (!(await memberIds(["active"])).includes(f.user_id)) return json({ skipped: "not active" });
+      if (!body.force && !(await once(`fun_nag:${day}:${hour}`))) return json({ skipped: true });
+      return json({ sent: await sendTo([f.user_id], { title: "Do your task soon! Seriously. Don't forget.", body: f.task, url: "#fun", tag: `fun-nag-${hour}` }) });
+    }
+
     // daily 9 AM Fun Wheel reminder, sent by the database's scheduler
     if (kind === "fun_daily") {
       if (!(await cronOk())) return json({ error: "forbidden" }, 403);
