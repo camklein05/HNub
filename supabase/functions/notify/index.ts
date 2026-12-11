@@ -66,7 +66,7 @@ async function memberIds(statuses: string[] = ["active"]) {
 const audience = (r: { abroad?: boolean; alumni?: boolean }, alumniOk = true) =>
   memberIds(["active", ...(r.abroad ? ["abroad"] : []), ...(r.alumni && alumniOk ? ["alumni"] : [])]);
 
-async function sendTo(userIds: string[] | "all", msg: { title: string; body: string; url: string; tag?: string }, except?: string) {
+async function sendTo(userIds: string[] | "all", msg: { title: string; body: string; url: string; tag?: string; actions?: { action: string; title: string }[]; answer?: unknown; sticky?: boolean }, except?: string) {
   const keys = await vapid();
   webpush.setVapidDetails("mailto:cameron.r.klein@vanderbilt.edu", keys.public_key, keys.private_key);
   if (userIds === "all") userIds = await memberIds();
@@ -184,6 +184,34 @@ Deno.serve(async req => {
       if (!(await memberIds(["active"])).includes(f.user_id)) return json({ skipped: "not active" });
       if (!body.force && !(await once(`fun_nag:${day}:${hour}`))) return json({ skipped: true });
       return json({ sent: await sendTo([f.user_id], { title: "Do your task soon! Seriously. Don't forget.", body: f.task, url: "#fun", tag: `fun-nag-${hour}` }) });
+    }
+
+    // Practice: the timer hit 30 minutes, so ask "R u still rehearsing?" (sent by the database every minute check)
+    if (kind === "practice_check") {
+      if (!(await cronOk())) return json({ error: "forbidden" }, 403);
+      const { data: p } = await db.from("practice").select("*").eq("id", id).maybeSingle();
+      if (!p || p.ended_at || !p.waiting_since) return json({ skipped: true });
+      const { data: t } = await db.from("practice_tokens").select("token").eq("id", id).maybeSingle();
+      const mins = Math.round((p.seconds || 0) / 60);
+      return json({ sent: await sendTo([p.user_id], {
+        title: "R u still rehearsing?",
+        body: `Your timer is paused at ${mins >= 60 ? Math.floor(mins / 60) + " hr " + (mins % 60 ? (mins % 60) + " min" : "") : mins + " min"}. Yes keeps it going, No stops it.`.replace("  ", " "),
+        url: "#practice", tag: "practice-" + id, sticky: true,
+        actions: [{ action: "yes", title: "Yes" }, { action: "no", title: "No" }],
+        answer: { id, token: t?.token },
+      }) });
+    }
+
+    // Practice: "Yes" / "No" tapped right on the notification (no sign-in there, so it carries a one-time code)
+    if (kind === "practice_answer") {
+      const { data: t } = await db.from("practice_tokens").select("token").eq("id", id).maybeSingle();
+      if (!t || !body.token || t.token !== body.token) return json({ error: "forbidden" }, 403);
+      const { data: p } = await db.from("practice").select("*").eq("id", id).maybeSingle();
+      if (!p || p.ended_at || !p.waiting_since) return json({ skipped: "already answered" });
+      await db.from("practice_tokens").delete().eq("id", id);
+      if (body.yes) await db.from("practice").update({ seg_start: new Date().toISOString(), waiting_since: null }).eq("id", id);
+      else await db.from("practice").update({ ended_at: p.waiting_since, seg_start: null, waiting_since: null }).eq("id", id);
+      return json({ ok: true, yes: !!body.yes });
     }
 
     // daily 9 AM Fun Wheel reminder, sent by the database's scheduler

@@ -69,7 +69,7 @@ main{padding:clamp(16px,3vw,36px) max(4vw,14px) 90px;max-width:1200px;width:100%
 <nav class="side" aria-label="Sections">
  <div class="brand"><a href="#home" class="homelink" aria-label="HNub home"><img class="mark" src="hn-mark.png" alt="HN"><img class="wm" src="wordmark.png" alt="Harmonic Notion"></a><span class="sp"></span><a class="link small mobonly" href="#profile">Profile</a></div>
  <div class="navl" id="tabs">
-  <a href="#home">Home</a><a href="#music">Music</a><a href="#people">People</a><a href="#forms">Forms</a><a href="#elections">Elections</a><a href="#when">Find A Time</a><a href="#faq">Questions?</a><a href="#conflicts">Conflicts</a><a href="#tree">Family Tree</a><a href="#attendance" hidden>Attendance</a><a href="#fun">Fun</a>
+  <a href="#home">Home</a><a href="#music">Music</a><a href="#practice">Practice</a><a href="#people">People</a><a href="#forms">Forms</a><a href="#elections">Elections</a><a href="#when">Find A Time</a><a href="#faq">Questions?</a><a href="#conflicts">Conflicts</a><a href="#tree">Family Tree</a><a href="#attendance" hidden>Attendance</a><a href="#fun">Fun</a>
  </div>
  <div class="sidefoot"><button class="ghost small" data-act="settings" id="setbtn" hidden>Officers &amp; leadership</button><a class="link small" href="#profile" id="proflink" style="display:block;padding:4px 2px;min-height:0">Profile</a><button class="link small" data-act="signout" style="display:block;padding:4px 2px;min-height:0">Sign out</button><p class="small mut" style="margin:6px 0 0">HNub · Harmonic Notion</p></div>
 </nav>
@@ -429,6 +429,60 @@ i.cls{font-style:normal;font-size:11px;font-weight:600;color:var(--mut);backgrou
 .mx-vol{width:100%;accent-color:var(--mg);min-width:0}
 .mx-v{font-size:12.5px;font-variant-numeric:tabular-nums;text-align:right;color:#d4d4d8}
 .fdone{display:inline-block;margin:4px 0 10px;padding:6px 14px;border-radius:999px;background:rgba(43,228,238,.12);border:1px solid var(--cy);color:var(--cy);font-weight:700}.fdone.sm{margin:0;padding:3px 10px;font-size:12px;align-self:center;flex:none}.fdo{margin-top:4px}
+
+/* practice */
+.pracgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:860px){.pracgrid{grid-template-columns:1fr}}
+.ptimer{display:flex;flex-direction:column;align-items:center;padding:26px 20px 20px;margin:0;background:radial-gradient(circle at 50% 30%,rgba(43,228,238,.08),transparent 65%),var(--s1)}
+.ptimer.running{box-shadow:0 0 0 1px rgba(43,228,238,.35),0 0 40px rgba(43,228,238,.12)}
+.pring{position:relative;width:min(250px,70vw);aspect-ratio:1}
+.pring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.pr-bg{fill:none;stroke:rgba(255,255,255,.07);stroke-width:12}
+.pr-fg{fill:none;stroke:url(#prg);stroke-width:12;stroke-linecap:round;transition:stroke-dashoffset 1s linear;filter:drop-shadow(0 0 6px rgba(43,228,238,.45))}
+.pr-in{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.pt-time{font-size:clamp(40px,11vw,56px);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.05;margin:4px 0}
+.pbig{margin-top:18px;width:100%;max-width:320px;padding:16px;border:0;border-radius:999px;font:inherit;font-size:17px;font-weight:800;cursor:pointer;color:#09090b;background:linear-gradient(90deg,var(--cy),var(--mg));box-shadow:0 10px 30px rgba(255,63,200,.25)}
+.pbig.stop{background:#f4f4f5}
+.pbig:active{transform:scale(.98)}
+.stillq{text-align:center;padding:30px 6px 18px}
+.sq-t{font-size:clamp(26px,7vw,34px);font-weight:800;background:linear-gradient(90deg,var(--cy),var(--mg));-webkit-background-clip:text;background-clip:text;color:transparent;animation:sqp 1.6s ease-in-out infinite}
+@keyframes sqp{50%{opacity:.6}}
+.btn.big,.ghost.big{padding:14px 34px;font-size:17px;font-weight:800;border-radius:999px}
+.pstats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media(max-width:520px){.pstats{grid-template-columns:repeat(2,1fr)}}
+.pst{background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:14px 10px;text-align:center}
+.pst b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.pst span{font-size:12px;color:var(--mut)}
+.pgoal{margin:12px 0 0}.pbar{height:12px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;margin:10px 0 6px}
+.pbar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--cy),var(--mg));transition:width .6s}
+.plive{margin:12px 0 0}.plv{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.plc{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid var(--line);color:inherit;text-decoration:none}
+.plc .av{width:30px;height:30px;font-size:11px;margin:0}.plc>span{display:flex;flex-direction:column;line-height:1.15}
+.podium{display:grid;grid-template-columns:1fr 1.1fr 1fr;align-items:end;gap:10px;max-width:560px;margin:8px auto 18px}
+.pod{display:flex;flex-direction:column;align-items:center}
+.pod-p{display:flex;flex-direction:column;align-items:center;gap:4px;color:inherit;text-decoration:none;position:relative;padding-bottom:8px;text-align:center}
+.pod-p .av.lg{width:64px;height:64px;font-size:20px;margin:0}
+.p1 .pod-p .av.lg{width:78px;height:78px;box-shadow:0 0 0 3px #f5c542,0 0 24px rgba(245,197,66,.45)}
+.p2 .pod-p .av.lg{box-shadow:0 0 0 3px #cfd6de}.p3 .pod-p .av.lg{box-shadow:0 0 0 3px #d08a4a}
+.pod-p.empty .av{opacity:.35}
+.crown{position:absolute;top:-24px;font-size:26px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))}
+.pod-h{font-size:13px;font-weight:700;color:#d4d4d8}
+.pod-b{width:100%;border-radius:14px 14px 4px 4px;display:flex;align-items:flex-start;justify-content:center;padding-top:10px;font-size:26px;font-weight:900;color:rgba(0,0,0,.55)}
+.p1 .pod-b{height:120px;background:linear-gradient(180deg,#f7d56a,#c99a1e)}
+.p2 .pod-b{height:88px;background:linear-gradient(180deg,#e6ebf0,#9aa3ad)}
+.p3 .pod-b{height:66px;background:linear-gradient(180deg,#e6a46a,#9c5a22)}
+.plist{padding:6px 10px}
+.plr{display:grid;grid-template-columns:26px 36px minmax(0,1fr) minmax(40px,1.2fr) 56px;align-items:center;gap:10px;padding:8px 4px;color:inherit;text-decoration:none;border-bottom:1px solid var(--line)}
+.plr:last-child{border-bottom:0}.plr.me{background:rgba(43,228,238,.06);border-radius:10px}
+.plr .av{width:34px;height:34px;font-size:12px;margin:0}.plr b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.plr-n{color:var(--mut);font-weight:700;text-align:center}
+.plr-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.06);overflow:hidden}.plr-bar span{display:block;height:100%;background:linear-gradient(90deg,var(--cy),var(--mg));border-radius:999px}
+.plr-h{text-align:right;font-variant-numeric:tabular-nums;font-size:13px;font-weight:700}
+@media(max-width:520px){.plr{grid-template-columns:22px 32px minmax(0,1fr) 54px}.plr-bar{display:none}}
+.pfeed{padding:4px 12px}.pfi{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}.pfi:last-child{border-bottom:0}
+.pfi .av{width:34px;height:34px;font-size:12px;margin:0;flex:none}
+.stillnote{border-left-color:var(--mg)!important;align-items:center;gap:8px}
+.pnote{border-left-color:var(--cy)!important;color:inherit;text-decoration:none;align-items:center}
 </style>
 <div class="sh" id="sh" hidden></div>
 <div id="player" hidden role="region" aria-label="Track player"><button id="pl-pp" class="plb" aria-label="Pause">❚❚</button><div class="plm"><div class="plt"><b id="pl-t"></b><span id="pl-p"></span></div><div class="pls"><span id="pl-c">0:00</span><input type="range" id="pl-seek" min="0" step="0.1" value="0" aria-label="Seek"><span id="pl-d">0:00</span></div></div><div class="plv"><label for="pl-vol" class="small mut">Vol</label><input type="range" id="pl-vol" min="0" max="300" step="5" value="100" aria-label="Volume, 0 to 300 percent"><span id="pl-vl">100%</span></div><button id="pl-b" class="plx" aria-label="Back 10 seconds">−10s</button><button id="pl-sp" class="plx" aria-label="Playback speed">1×</button><button id="pl-lp" class="plx" aria-label="Loop">Loop</button><button id="pl-x" class="plx" aria-label="Close player">✕</button></div>
@@ -438,6 +492,6 @@ i.cls{font-style:normal;font-size:11px;font-weight:600;color:var(--mut);backgrou
 <input type="file" id="pf" accept="image/*" multiple hidden>
 <script src="config.js?v=1796749791"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
-<script src="app.js?v=1797030131"></script>
+<script src="app.js?v=1797030680"></script>
 </body>
 </html>

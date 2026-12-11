@@ -42,7 +42,7 @@ function upcoming(){return S.events.filter(e=>e.date>=today()).sort((a,b)=>(a.da
 function counts(eid){const c={yes:0,maybe:0,no:0};for(const r of S.rsvps){const v=(r.e||{})[eid];if(v)c[v]++}return c}
 
 /* ---------- data ---------- */
-const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses','fun_days','fun_spins','icca','letters'];
+const TABLES=['allowed','profiles','events','rsvps','attendance','songs','announcements','forms','responses','elections','candidates','polls','availability','faq','questions','photos','tree','conflicts','anon_responses','fun_days','fun_spins','icca','letters','practice','practice_config'];
 async function run(p){const {error}=await p;if(error)throw error}
 async function load(t){const {data,error}=await sb.from(t).select('*').limit(5000);if(error){console.warn(t,error.message);return}R[t]=data||[];derive();if(t==='profiles')checkBirthdays();if(t==='photos')signPhotos();if(t==='profiles')signAvatars();sched()}
 async function W(t,p){await run(p);await load(t)}
@@ -89,7 +89,7 @@ const expectedFor=x=>S.members.filter(m=>forStat(x,m.status));
 const audChk=(x,alumLabel)=>`<div class="aud"><p style="margin:18px 0 0;font-weight:600">Who gets this</p><p class="help" style="margin:2px 0 0">Active members always. Inactive members never.</p>${chk('Also include Abroad members','abroad',x.abroad)}${alumLabel?chk(alumLabel,'alumni',x.alumni):''}</div>`;
 const audVals=(fd,x,alum_)=>{const o={};if(fd.get('abroad')||x.abroad)o.abroad=!!fd.get('abroad');if(alum_&&(fd.get('alumni')||x.alumni))o.alumni=!!fd.get('alumni');return o};
 const audErr=r=>{if(r.error&&/abroad|alumni/.test(r.error.message))r.error={message:'Choosing who gets this needs a quick database update first: run audience-update.sql in Supabase.'};return r};
-const ALUM_OFF=['forms','elections','when','faq','conflicts','attendance','fun'];
+const ALUM_OFF=['practice','forms','elections','when','faq','conflicts','attendance','fun'];
 function render(){
   if(mustInstall()&&!recovering){document.body.classList.add('signedout');drawHero(false);$('#view').innerHTML=installWall();return}
   const out=!me||recovering;
@@ -110,8 +110,10 @@ function render(){
   if(r==='attendance'&&!admin){if(R.allowed){location.replace('#home');return}$('#view').innerHTML='<p class="mut">Loading…</p>';return}
   if(funLocked()&&r!=='fun'){location.replace('#fun');return}
   document.body.classList.toggle('gated',funLocked());
-  const v={icca:vIcca,fun:vFun,conflicts:vConf,profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
+  const v={practice:vPractice,icca:vIcca,fun:vFun,conflicts:vConf,profile:vProfile,home:vHome,music:vMusic,attendance:vAtt,photos:vPhotos,tree:vTree,people:vPeople,forms:vForms,elections:vElect,when:vWhen,poll:vPoll,faq:vFaq}[r]||vHome;
   let top=status?`<div class="note">${esc(status)}</div>`:'';
+  {const mp=me&&myPractice();if(mp&&mp.waiting_since&&!mp.seg_start&&location.hash!=='#practice')top+=`<div class="note stillnote"><span style="flex:1"><b>R u still rehearsing?</b> Your practice timer is paused.</span><button class="btn small" data-act="pAnswer" data-v="1">Yes</button><button class="ghost small" data-act="pAnswer" data-v="0">No</button></div>`;
+   else if(mp&&mp.seg_start&&location.hash!=='#practice')top+=`<a class="note pnote" href="#practice"><span style="flex:1">● Practicing: <b data-live="${esc(mp.id)}">${fmtHMS(pSecs(mp))}</b></span><span class="small">Open timer</span></a>`}
   if(previewAlum&&realPrez)top+=`<div class="note previewbar"><span style="flex:1"><b>Alumni preview.</b> This is what alumni see. Only you can see this preview.</span><button class="btn" data-act="exitPreview">Exit preview</button></div>`;
   const mp=prof(me);if(r==='home'&&mp.id&&!mp.avatar&&!mp.nickname&&!mp.hometown)top+=`<div class="note"><span style="flex:1">Welcome to HNub, ${esc((names[me]||'').split(' ')[0]||'friend')}! Add a profile picture and a few fun facts so the group can get to know you.</span><button class="btn" data-act="editMe">Set up my profile</button></div>`;
   const y=scrollY;$('#view').innerHTML=top+v();scrollTo(0,y);
@@ -581,6 +583,99 @@ async function viewSheet(s){
   if(!f){sheet(`${s.title}: part recordings`,bar.replace('Listen along:','Pick a part:')||empty('No recordings yet.'));return}
   sheet(`${s.title}: sheet music`,bar+(img?`<img class="lb" src="${esc(u)}" alt="Sheet music">`:`<iframe class="pdfv" src="${esc(u)}" title="Sheet music for ${esc(s.title)}"></iframe>`),
     {wide:true,extra:`<a class="ghost" href="${esc(u)}" target="_blank" rel="noopener">Open full screen</a>`});
+}
+/* ---------- practice tracker ---------- */
+const PCHECK=1800; // ask "still rehearsing?" every 30 minutes
+const pcfg=()=>(R.practice_config||[])[0]||{title:'Break Practice',goal_hours:100};
+const canPractice=()=>!alum&&(myStatus==='active'||myStatus==='abroad');
+const pSecs=(p,t=Date.now())=>(p.seconds||0)+(p.seg_start&&!p.ended_at?Math.min(PCHECK,Math.max(0,(t-new Date(p.seg_start))/1000)):0);
+const pSeg=(p,t=Date.now())=>p.seg_start?Math.min(PCHECK,Math.max(0,(t-new Date(p.seg_start))/1000)):0;
+const pDay=p=>ymd(new Date(p.started_at));
+const myPractice=()=>(R.practice||[]).find(p=>p.user_id===me&&!p.ended_at);
+const fmtHMS=x=>{x=Math.floor(x);const h=Math.floor(x/3600),m=Math.floor(x%3600/60),sec=x%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(sec).padStart(2,'0')};
+const pDur=x=>{const m=Math.round(x/60);if(m<60)return m+' min';const h=Math.floor(m/60),r=m%60;return h+' hr'+(r?' '+r+' min':'')};
+const fmtHrs=x=>{const h=x/3600;return h>=10?Math.round(h)+'':h>=1?h.toFixed(1).replace(/\.0$/,''):(Math.round(x/60)/60).toFixed(2).replace(/0$/,'')};
+let pRange=(()=>{try{return localStorage.getItem('hnub-prange')||'break'}catch(e){return 'break'}})(),pTicking=false,pTimer=null;
+function pInRange(p,rg=pRange){const d=pDay(p),c=pcfg(),t=today();
+  if(rg==='today')return d===t;
+  if(rg==='week'){const w=new Date();w.setDate(w.getDate()-6);return d>=ymd(w)&&d<=t}
+  return (!c.starts||d>=c.starts)&&(!c.ends||d<=c.ends)}
+function pTotals(rg=pRange){const m={};for(const p of (R.practice||[]))if(pInRange(p,rg)){m[p.user_id]=(m[p.user_id]||0)+pSecs(p)}
+  return Object.entries(m).filter(([,v])=>v>=60).sort((a,b)=>b[1]-a[1])}
+function pStreak(uid=me){const days=new Set((R.practice||[]).filter(p=>p.user_id===uid&&pSecs(p)>=60).map(pDay));let n=0;const d=new Date();
+  if(!days.has(ymd(d)))d.setDate(d.getDate()-1);while(days.has(ymd(d))){n++;d.setDate(d.getDate()-1)}return n}
+function stillQ(p){return `<div class="stillq" role="alert"><div class="sq-t">R u still rehearsing?</div><div class="small mut">Your timer paused at ${esc(pDur(p.seconds))}.</div><div class="row" style="justify-content:center;gap:10px;margin-top:12px"><button class="btn big" data-act="pAnswer" data-v="1">Yes</button><button class="ghost big" data-act="pAnswer" data-v="0">No</button></div></div>`}
+function vPractice(){
+  const c=pcfg(),mine=myPractice(),run=mine&&mine.seg_start,wait=mine&&mine.waiting_since&&!mine.seg_start;
+  const left=c.ends?Math.ceil((pDate(c.ends)-pDate(today()))/864e5):null;
+  const tot=pTotals(),me_=(pTotals('break').find(([u])=>u===me)||[,0])[1],tday=(pTotals('today').find(([u])=>u===me)||[,0])[1];
+  const group=(R.practice||[]).filter(p=>pInRange(p,'break')).reduce((a,p)=>a+pSecs(p),0),goal=(c.goal_hours||0)*3600;
+  const live=(R.practice||[]).filter(p=>!p.ended_at&&p.seg_start);
+  const rank=pTotals('break').findIndex(([u])=>u===me);
+  const pod=tot.slice(0,3),rest=tot.slice(3),max=tot[0]?.[1]||1;
+  const P=(i,cls)=>{const e=pod[i];return `<div class="pod ${cls}">${e?`<a href="#profile-${esc(e[0])}" class="pod-p">${i===0?'<span class="crown">👑</span>':''}${avatar(e[0],'lg')}<b>${esc((nm(e[0])||'').split(' ')[0])}</b><span class="pod-h">${esc(fmtHrs(e[1]))} hr</span></a>`:'<div class="pod-p empty"><span class="av lg ini">?</span><b class="mut">Open spot</b><span class="pod-h">&nbsp;</span></div>'}<div class="pod-b"><span>${i+1}</span></div></div>`};
+  const feed=[...(R.practice||[])].filter(p=>p.ended_at&&pSecs(p)>=60).sort((a,b)=>String(b.ended_at).localeCompare(String(a.ended_at))).slice(0,12);
+  const songT=id=>(S.songs.find(x=>x.id===id)||{}).title;
+  return head('Practice',lead?'<button class="ghost" data-act="pSettings">Break settings</button>':'')+
+  (canPractice()?'':`<div class="note"><span>${myStatus==='inactive'?"Inactive members don't log practice, but you can still cheer everyone on.":'Only active members log practice.'}</span></div>`)+
+  `<p class="mut" style="margin:-6px 0 16px">${esc(c.title||'Break Practice')}${c.starts&&c.ends?` · ${esc(fmtDay(c.starts))} – ${esc(fmtDay(c.ends))}`:''}${left!=null&&left>=0?` · <b style="color:var(--ink)">${left} day${left===1?'':'s'} left</b>`:left!=null?' · ended':''}</p>
+  <div class="pracgrid">
+   <section class="card ptimer ${run?'running':''} ${wait?'waiting':''}">
+    ${canPractice()?(wait?stillQ(mine):`
+    <div class="pring"><svg viewBox="0 0 220 220" aria-hidden="true"><defs><linearGradient id="prg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2be4ee"/><stop offset="1" stop-color="#ff3fc8"/></linearGradient></defs>
+      <circle cx="110" cy="110" r="96" class="pr-bg"/><circle cx="110" cy="110" r="96" class="pr-fg" id="pt-ring" stroke-dasharray="603.2" stroke-dashoffset="${603.2*(1-(mine?pSeg(mine):0)/PCHECK)}"/></svg>
+     <div class="pr-in"><div class="small mut">${run?'Practicing':'This session'}</div><div class="pt-time" id="pt-time">${mine?fmtHMS(pSecs(mine)):'0:00'}</div><div class="small mut" id="pt-next">${run?`Check-in in ${fmtHMS(PCHECK-pSeg(mine))}`:'Ready when you are'}</div></div></div>
+    <button class="pbig ${run?'stop':''}" data-act="${run?'pStop':'pStart'}">${run?'■ Stop':'▶ Start practicing'}</button>
+    <p class="small mut" style="margin:12px 0 0;text-align:center">Every 30 minutes HNub pauses the timer and asks if you're still rehearsing. <button class="link small" data-act="pAdd">Forgot the timer? Add time</button></p>`):''}
+   </section>
+   <section>
+    <div class="pstats">
+     <div class="pst"><b>${esc(fmtHrs(me_))}</b><span>hours this break</span></div>
+     <div class="pst"><b>${esc(pDur(tday).replace(' min','m').replace(' hr','h'))}</b><span>today</span></div>
+     <div class="pst"><b>${pStreak()}${pStreak()?' 🔥':''}</b><span>day streak</span></div>
+     <div class="pst"><b>${rank>=0?'#'+(rank+1):'–'}</b><span>your rank</span></div>
+    </div>
+    ${goal?`<div class="card pgoal"><div class="row"><b style="flex:1">Group goal</b><span class="small"><b style="color:var(--ink)">${esc(fmtHrs(group))}</b> / ${c.goal_hours} hours</span></div><div class="pbar"><span style="width:${Math.min(100,group/goal*100).toFixed(1)}%"></span></div><div class="small mut">${group>=goal?'Goal smashed! 🎉':`${esc(fmtHrs(goal-group))} hours to go, together.`}</div></div>`:''}
+    ${live.length?`<div class="card plive"><div class="small" style="font-weight:700;color:var(--bad);letter-spacing:.05em">● PRACTICING NOW</div><div class="plv">${live.map(p=>`<a href="#profile-${esc(p.user_id)}" class="plc">${avatar(p.user_id)}<span><b>${esc((nm(p.user_id)||'').split(' ')[0])}</b><span class="small mut" data-live="${esc(p.id)}">${fmtHMS(pSecs(p))}</span></span></a>`).join('')}</div></div>`:''}
+   </section>
+  </div>
+  <section><div class="hd"><h2>Leaderboard</h2><span class="sp"></span><span class="segv">${[['break','Break'],['week','This week'],['today','Today']].map(([k,l])=>`<button data-act="pRange" data-v="${k}" class="${pRange===k?'on':''}">${l}</button>`).join('')}</span></div>
+   <div class="podium">${P(1,'p2')}${P(0,'p1')}${P(2,'p3')}</div>
+   ${rest.length?`<div class="card plist">${rest.map(([u,v],i)=>`<a class="plr ${u===me?'me':''}" href="#profile-${esc(u)}"><span class="plr-n">${i+4}</span>${avatar(u)}<b>${esc(nm(u))}</b><span class="plr-bar"><span style="width:${(v/max*100).toFixed(1)}%"></span></span><span class="plr-h">${esc(fmtHrs(v))} hr</span></a>`).join('')}</div>`:''}
+   ${!tot.length?empty(pRange==='today'?'Nobody has practiced yet today. Be the first!':'No practice logged yet. Hit Start and claim the top spot.'):''}
+  </section>
+  ${feed.length?`<section><h2 style="margin-bottom:12px">Recent practice</h2><div class="card pfeed">${feed.map(p=>`<div class="pfi">${avatar(p.user_id)}<div style="flex:1;min-width:0"><div><b>${esc((nm(p.user_id)||'').split(' ')[0])}</b> practiced <b>${esc(pDur(pSecs(p)))}</b>${p.song_id&&songT(p.song_id)?` · <span style="color:var(--cy)">${esc(songT(p.song_id))}</span>`:''}${p.manual?' <span class="small mut" title="Added by hand">✍️</span>':''}</div>${p.note?`<div class="small" style="color:#d4d4d8">“${esc(p.note)}”</div>`:''}<div class="small mut">${esc(fmtDay(pDay(p)))}</div></div>${p.user_id===me||lead?`<button class="link small" data-act="pDel" data-id="${esc(p.id)}" aria-label="Delete">Delete</button>`:''}</div>`).join('')}</div></section>`:''}`;
+}
+function pTick(){
+  if(!$('#pt-time')&&!document.querySelector('[data-live]'))return;
+  const t=Date.now(),mine=myPractice();
+  if(mine&&mine.seg_start){$('#pt-time')&&($('#pt-time').textContent=fmtHMS(pSecs(mine,t)));
+    const seg=pSeg(mine,t),r=$('#pt-ring');if(r)r.setAttribute('stroke-dashoffset',String(603.2*(1-seg/PCHECK)));
+    const n=$('#pt-next');if(n)n.textContent=`Check-in in ${fmtHMS(Math.max(0,PCHECK-seg))}`;
+    if(seg>=PCHECK&&!pTicking){pTicking=true;sb.rpc('practice_tick').then(()=>load('practice')).finally(()=>setTimeout(()=>pTicking=false,5000))}}
+  document.querySelectorAll('[data-live]').forEach(el=>{const p=(R.practice||[]).find(x=>x.id===el.dataset.live);if(p)el.textContent=fmtHMS(pSecs(p,t))});
+}
+setInterval(pTick,1000);
+const pErr=e=>/practice_|function/i.test(e?.message||'')&&!/Only|between|last 7/.test(e.message)?'The practice tracker needs a quick database update first: run practice.sql in Supabase.':errMsg(e);
+async function pStart(b){b&&(b.disabled=true);au&&au.pause();const {error}=await sb.rpc('practice_start');if(error){toast(pErr(error));b&&(b.disabled=false);return}await load('practice');toast("Timer's running. Go get it! 🎶")}
+async function pStop(b){b&&(b.disabled=true);const {data,error}=await sb.rpc('practice_stop');if(error){toast(pErr(error));b&&(b.disabled=false);return}
+  await load('practice');const p=(R.practice||[]).find(x=>x.id===data);if(!p){toast("Under a minute doesn't count. Try again!");return}pNoteSheet(p,true)}
+async function pAnswer(yes){const {error}=await sb.rpc('practice_answer',{yes});if(error){toast(pErr(error));return}await load('practice');
+  if(yes)toast("Timer's going again. We'll check in in 30 minutes.");else{const p=[...(R.practice||[])].filter(x=>x.user_id===me&&x.ended_at).sort((a,b)=>String(b.ended_at).localeCompare(String(a.ended_at)))[0];p?pNoteSheet(p,true):toast('Timer stopped.')}}
+const songOpts=()=>[['','(optional)'],...[...S.songs].sort((a,b)=>String(a.title).localeCompare(String(b.title))).map(s=>[s.id,s.title])];
+function pNoteSheet(p,fresh){
+  sheet(fresh?`Nice! ${pDur(pSecs(p))} logged 🎉`:'Edit practice',`<p class="help" style="margin-top:0">${fresh?'Want to say what you worked on? Totally optional.':''}</p>`+sel('Song','song',songOpts(),p.song_id||'')+fld('What did you work on?','note',p.note||'','text','placeholder="The bridge of Dreams, breathing, my solo…" maxlength="140"'),
+  {submit:'Save',onSubmit:async fd=>{const {error}=await sb.rpc('practice_note',{pid:p.id,song:gv(fd,'song'),txt:gv(fd,'note')});if(error)throw{message:pErr(error)};await load('practice')}});
+}
+function pAddSheet(){
+  const mn=new Date();mn.setDate(mn.getDate()-7);
+  sheet('Add practice time',`<p class="help" style="margin-top:0">Forgot to start the timer? Add it here. Up to 3 hours at a time, from the last 7 days. It's marked ✍️ so everyone knows it was added by hand.</p>
+   <div class="two">${fld('Minutes','min','30','number','required min="1" max="180" inputmode="numeric"')}${fld('Day','day',today(),'date',`required min="${ymd(mn)}" max="${today()}"`)}</div>`+sel('Song','song',songOpts(),'')+fld('What did you work on?','note','','text','maxlength="140"'),
+  {submit:'Add time',onSubmit:async fd=>{const {error}=await sb.rpc('practice_add',{minutes:+gv(fd,'min'),d:gv(fd,'day'),song:gv(fd,'song'),txt:gv(fd,'note')});if(error)throw{message:pErr(error)};await load('practice');toast('Added!')}});
+}
+function pSettingsSheet(){const c=pcfg();
+  sheet('Break settings',fld('Name','title',c.title||'Winter Break Practice','text','required')+`<div class="two">${fld('Starts','starts',c.starts||'','date')}${fld('Ends','ends',c.ends||'','date')}</div>`+fld('Group goal (hours, 0 for none)','goal',String(c.goal_hours??100),'number','min="0" max="10000" inputmode="numeric"')+'<p class="help">The leaderboard\'s "Break" view counts practice between these dates.</p>',
+  {onSubmit:fd=>W('practice_config',sb.from('practice_config').update({title:gv(fd,'title'),starts:gv(fd,'starts')||null,ends:gv(fd,'ends')||null,goal_hours:+gv(fd,'goal')||0}).eq('id',1))});
 }
 /* ---------- mixer: every part at once, each with its own volume ---------- */
 let mix=null;
@@ -1327,6 +1422,13 @@ document.addEventListener('click',async e=>{
   if(a==='iccaMove'){const d=iccaData(),set=d.set.filter(x=>S.songs.some(s=>s.id===x.song_id)),i=+b.dataset.i,j=i+ +b.dataset.v;if(j<0||j>=set.length)return;[set[i],set[j]]=[set[j],set[i]];try{await saveIcca({set:set.map(x=>({song_id:x.song_id}))})}catch(err){toast(errMsg(err))}return}
   if(a==='spin')return spinWheel();
   if(a==='members')return membersSheet();
+  if(a==='pStart')return pStart(b);
+  if(a==='pStop')return pStop(b);
+  if(a==='pAnswer')return pAnswer(b.dataset.v==='1');
+  if(a==='pAdd')return pAddSheet();
+  if(a==='pSettings')return lead&&pSettingsSheet();
+  if(a==='pRange'){pRange=b.dataset.v;try{localStorage.setItem('hnub-prange',pRange)}catch(e){}return render()}
+  if(a==='pDel'){if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Tap again to delete';return}const {error}=await sb.rpc('practice_delete',{pid:id});if(error){toast(pErr(error));return}await load('practice');toast('Deleted.');return}
   if(a==='nagPreview'){b.disabled=true;try{const {data,error}=await sb.functions.invoke('notify',{body:{kind:'nag_preview'}});if(error)throw error;
     toast(data?.sent?'Sent! Check your phone.':data?.error?'Deploy the newest notify function first.':'Turn on notifications in your Profile first.')}catch(e){toast('Deploy the newest notify function first.')}b.disabled=false;return}
   if(a==='funTaskDone'){const f=funToday();if(!f)return;b.disabled=true;const {error}=await sb.rpc('fun_mark_done',{d:f.day});
