@@ -376,6 +376,7 @@ function vFun(){
    <div class="funside">${funErr?`<div class="note">${esc(funErr)}</div>`:!f?`<p class="mut">Getting today's wheel ready…</p>`:''}
    ${f&&!seen?`<p class="whoq" style="margin:0 0 14px;font-size:17px">Who has to do today's task?</p><button class="btn big" data-act="spin" ${spinning?'disabled':''}>${spinning?'Spinning…':'Spin the wheel'}</button>`:''}
    <div id="funres">${result}</div></div></div>
+   ${isPrez?`<div class="card row" style="border-left:3px solid var(--warn)"><span style="flex:1"><b>See the nag.</b> <span class="small mut">Sends you the every-2-hours reminder that today's pick gets. Only you see this.</span></span><button class="ghost small" data-act="nagPreview">Send me a sample nag</button></div>`:''}
    ${lead?spinActivity():''}
    ${hist.length?`<section><h2 style="margin-bottom:10px">Earlier this week</h2>${hist.map(d=>`<div class="card row" style="flex-wrap:nowrap">${avatar(d.user_id)}<div style="flex:1"><div class="small mut">${esc(fmtDay(d.day))}</div><b>${esc(nm(d.user_id))}</b><div class="small" style="color:#d4d4d8">${esc(d.task)}</div></div>${d.done_at?'<span class="fdone sm">✓ Done</span>':''}</div>`).join('')}</section>`:''}
 `;
@@ -1326,6 +1327,8 @@ document.addEventListener('click',async e=>{
   if(a==='iccaMove'){const d=iccaData(),set=d.set.filter(x=>S.songs.some(s=>s.id===x.song_id)),i=+b.dataset.i,j=i+ +b.dataset.v;if(j<0||j>=set.length)return;[set[i],set[j]]=[set[j],set[i]];try{await saveIcca({set:set.map(x=>({song_id:x.song_id}))})}catch(err){toast(errMsg(err))}return}
   if(a==='spin')return spinWheel();
   if(a==='members')return membersSheet();
+  if(a==='nagPreview'){b.disabled=true;try{const {data,error}=await sb.functions.invoke('notify',{body:{kind:'nag_preview'}});if(error)throw error;
+    toast(data?.sent?'Sent! Check your phone.':data?.error?'Deploy the newest notify function first.':'Turn on notifications in your Profile first.')}catch(e){toast('Deploy the newest notify function first.')}b.disabled=false;return}
   if(a==='funTaskDone'){const f=funToday();if(!f)return;b.disabled=true;const {error}=await sb.rpc('fun_mark_done',{d:f.day});
     if(error){b.disabled=false;toast(/fun_mark_done|function/i.test(error.message)?'Marking tasks done needs a quick database update first: run fun-nag.sql in Supabase.':errMsg(error));return}
     await load('fun_days');toast(f.user_id===me?'Done! The nagging stops now.':'Marked as done.');return}

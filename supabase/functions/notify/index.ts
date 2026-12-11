@@ -207,6 +207,13 @@ Deno.serve(async req => {
 
     if (kind === "fun_pick") return json({ fun: await funPick() });
 
+    // the President can send themself a sample of the every-2-hours Fun Wheel nag
+    if (kind === "nag_preview") {
+      if (member.title !== "President") return json({ error: "President only" }, 403);
+      const { data: f } = await db.from("fun_days").select("task").eq("day", chicagoDay()).maybeSingle();
+      return json({ sent: await sendTo([me.id], { title: "Do your task soon! Seriously. Don't forget.", body: f?.task || "Text the GC and compliment someone.", url: "#fun", tag: "fun-nag-preview" }) });
+    }
+
     if (kind === "test") {
       const n = await sendTo([me.id], { title: "HNub notifications are on", body: "You'll hear about announcements, events, rehearsal rooms, reminders, forms, polls, elections, conflicts and birthdays.", url: "#profile", tag: "test" });
       return json({ sent: n });
