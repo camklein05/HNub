@@ -581,8 +581,23 @@ async function viewSheet(s){
   const rl=recs(s);
   const bar=rl.length?`<div class="tracks follow"><span class="small mut">Listen along:</span>${rl.map(r=>`<button type="button" class="trk ${now.path===r.path?'on':''}" data-act="play" data-id="${esc(s.id)}" data-p="${esc(r.path)}" aria-label="Play ${esc(partName(r.part))} recording"><span class="pi">${now.path===r.path&&!au.paused?'❚❚':'▶'}</span>${esc(partShort(r.part))}</button>`).join('')}${rl.length>1?`<button type="button" class="trk mixbtn" data-act="mixOpen" data-id="${esc(s.id)}" aria-expanded="false">🎚 Mix</button>`:''}</div><div id="mixslot"></div>`:'';
   if(!f){sheet(`${s.title}: part recordings`,bar.replace('Listen along:','Pick a part:')||empty('No recordings yet.'));return}
-  sheet(`${s.title}: sheet music`,bar+(img?`<img class="lb" src="${esc(u)}" alt="Sheet music">`:`<iframe class="pdfv" src="${esc(u)}" title="Sheet music for ${esc(s.title)}"></iframe>`),
+  // Phones (and tablets) can't scroll a PDF inside an iframe and only show page 1, so draw every page into the sheet instead.
+  const drawPages=!img&&(matchMedia('(pointer:coarse)').matches||innerWidth<900);
+  sheet(`${s.title}: sheet music`,bar+(img?`<img class="lb sheetimg" src="${esc(u)}" alt="Sheet music">`:drawPages?`<div class="pdfpages" id="pdfpages" aria-label="Sheet music for ${esc(s.title)}"><div class="small mut" style="padding:30px;text-align:center">Loading sheet music…</div></div>`:`<iframe class="pdfv" src="${esc(u)}" title="Sheet music for ${esc(s.title)}"></iframe>`),
     {wide:true,extra:`<a class="ghost" href="${esc(u)}" target="_blank" rel="noopener">Open full screen</a>`});
+  if(drawPages)renderPdf(u,$('#pdfpages'),s.title);
+}
+let pdfjsP=null;
+const loadPdfjs=()=>pdfjsP||(pdfjsP=new Promise((res,rej)=>{if(window.pdfjsLib)return res(window.pdfjsLib);const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+  sc.onload=()=>{const L=window.pdfjsLib;if(!L)return rej(new Error('pdf.js'));L.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';res(L)};sc.onerror=()=>{pdfjsP=null;rej(new Error('pdf.js'))};document.head.appendChild(sc)}));
+async function renderPdf(url,box,title){
+  try{const L=await loadPdfjs();const doc=await L.getDocument({url}).promise;if(!box.isConnected)return;
+    box.innerHTML='';const w=Math.max(280,box.clientWidth||innerWidth-40),dpr=Math.min(2.5,devicePixelRatio||1);
+    for(let i=1;i<=doc.numPages;i++){if(!box.isConnected)return;const pg=await doc.getPage(i);const v0=pg.getViewport({scale:1});const sc=w/v0.width;const v=pg.getViewport({scale:sc*dpr});
+      const c=document.createElement('canvas');c.width=Math.floor(v.width);c.height=Math.floor(v.height);c.style.width=w+'px';c.style.height=Math.floor(v0.height*sc)+'px';c.setAttribute('role','img');c.setAttribute('aria-label',`${title}, page ${i} of ${doc.numPages}`);
+      if(doc.numPages>1){const n=document.createElement('div');n.className='pdfpn small mut';n.textContent=`Page ${i} of ${doc.numPages}`;box.appendChild(n)}
+      box.appendChild(c);await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise}
+  }catch(e){if(box.isConnected)box.innerHTML=`<div class="small mut" style="padding:24px;text-align:center">The sheet music couldn't be shown here. Tap <b>Open full screen</b> below to see it.</div>`}
 }
 /* ---------- practice tracker ---------- */
 const PCHECK=1800; // ask "still rehearsing?" every 30 minutes
