@@ -92,25 +92,38 @@ async function once(key: string) { // true the first time a key is seen
 }
 
 // ---------- Fun Wheel ----------
-const TASKS = [
-  "Text the GC a genuine, specific compliment about {other}.",
-  "Secretly film yourself complimenting a stranger on campus and send it to the GC.",
-  "Send the GC 10 seconds of you singing the song that's been stuck in your head.",
-  "Hype up {other} in the GC with three things you love about them.",
-  "Send the GC your favorite photo of you and {other}.",
-  "Write {other} a handwritten note and leave it somewhere they'll find it.",
-  "Bring {other} a snack or a coffee before the next rehearsal.",
-  "Share your favorite HN memory in the GC.",
-  "Post an HN throwback photo in the GC.",
-  "Send the GC a song you think everyone needs to hear, and say why.",
-  "Compliment {other}'s singing in the GC. Be specific!",
-  "Send the GC a 10-second video of your best riff.",
-  "Leave a kind sticky note somewhere on campus and send a pic to the GC.",
-  "Send the GC a selfie with something that made you smile today.",
-  "Send {other} a voice memo of you singing them a made-up song about how great they are.",
-  "Tell the GC one thing {other} does that makes HN better.",
+// "away" tasks can be done from anywhere; "campus" tasks need everyone in Nashville.
+// During the break dates set in Practice → Break settings, only "away" tasks are used.
+const TASKS: { t: string; campus?: boolean }[] = [
+  { t: "Text the GC a genuine, specific compliment about {other}." },
+  { t: "Secretly film yourself complimenting a stranger on campus and send it to the GC.", campus: true },
+  { t: "Send the GC 10 seconds of you singing the song that's been stuck in your head." },
+  { t: "Hype up {other} in the GC with three things you love about them." },
+  { t: "Send the GC your favorite photo of you and {other}." },
+  { t: "Write {other} a handwritten note and leave it somewhere they'll find it.", campus: true },
+  { t: "Bring {other} a snack or a coffee before the next rehearsal.", campus: true },
+  { t: "Share your favorite HN memory in the GC." },
+  { t: "Post an HN throwback photo in the GC." },
+  { t: "Send the GC a song you think everyone needs to hear, and say why." },
+  { t: "Compliment {other}'s singing in the GC. Be specific!" },
+  { t: "Send the GC a 10-second video of your best riff." },
+  { t: "Leave a kind sticky note somewhere on campus and send a pic to the GC.", campus: true },
+  { t: "Send the GC a selfie with something that made you smile today." },
+  { t: "Send {other} a voice memo of you singing them a made-up song about how great they are." },
+  { t: "Tell the GC one thing {other} does that makes HN better." },
+  { t: "FaceTime or call {other} for 5 minutes just to catch up." },
+  { t: "Text {other} a song that reminds you of them, and tell them why." },
+  { t: "Send the GC a photo of where you are right now." },
+  { t: "Send the GC a 15-second hype video for the first rehearsal back." },
+  { t: "Teach a family member, roommate or pet 5 seconds of an HN song and send the video to the GC." },
+  { t: "Send the GC a pic of the best thing you've eaten this week." },
+  { t: "Sing your part of an HN song for 15 seconds wherever you are and send it to the GC." },
 ];
 const chicagoDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+async function onBreak(day: string) {
+  const { data: c } = await db.from("practice_config").select("starts, ends").eq("id", 1).maybeSingle();
+  return !!(c && c.starts && c.ends && day >= c.starts && day <= c.ends);
+}
 async function funPick() {
   const day = chicagoDay();
   const got = await db.from("fun_days").select("*").eq("day", day).maybeSingle();
@@ -118,18 +131,30 @@ async function funPick() {
   const ids = new Set(await memberIds(["active"]));
   const pr = ((await db.from("profiles").select("id, name")).data || []).filter(p => ids.has(p.id));
   if (!pr.length) return null;
-  const { data: recent } = await db.from("fun_days").select("user_id, tpl").order("day", { ascending: false }).limit(Math.max(10, pr.length));
-  const skipPeople = new Set((recent || []).slice(0, Math.max(0, Math.floor(pr.length * 0.7))).map(r => r.user_id));
+  const { data: recent } = await db.from("fun_days").select("user_id, other_id, tpl").order("day", { ascending: false }).limit(Math.max(14, pr.length * 2));
+  const rec = recent || [];
+  // who does the task: skip people picked recently so everyone gets a turn
+  const skipPeople = new Set(rec.slice(0, Math.max(0, Math.floor(pr.length * 0.7))).map(r => r.user_id));
   let pool = pr.filter(p => !skipPeople.has(p.id)); if (!pool.length) pool = pr;
   const who = pool[Math.floor(Math.random() * pool.length)];
+  // who gets complimented: same idea, so it isn't the same person over and over
   const others = pr.filter(p => p.id !== who.id);
-  const other = others.length ? others[Math.floor(Math.random() * others.length)] : null;
-  const skipTasks = new Set((recent || []).slice(0, 8).map(r => r.tpl));
-  let tasks = TASKS.map((t, i) => ({ t, i })).filter(x => other || !x.t.includes("{other}"));
+  const recentOthers = rec.map(r => r.other_id).filter(Boolean);
+  const skipOthers = new Set(recentOthers.slice(0, Math.max(0, Math.floor(others.length * 0.7))));
+  let oPool = others.filter(p => !skipOthers.has(p.id));
+  if (!oPool.length) { // everyone was complimented recently: pick whoever was complimented longest ago
+    const last = (id: string) => { const i = recentOthers.indexOf(id); return i < 0 ? Infinity : i; };
+    const far = Math.max(...others.map(p => last(p.id)));
+    oPool = others.filter(p => last(p.id) === far);
+  }
+  const other = oPool.length ? oPool[Math.floor(Math.random() * oPool.length)] : null;
+  const away = await onBreak(day);
+  const skipTasks = new Set(rec.slice(0, 8).map(r => r.tpl));
+  let tasks = TASKS.map((x, i) => ({ ...x, i })).filter(x => (other || !x.t.includes("{other}")) && !(away && x.campus));
   const fresh = tasks.filter(x => !skipTasks.has(x.i)); if (fresh.length) tasks = fresh;
   const pick = tasks[Math.floor(Math.random() * tasks.length)];
   const task = pick.t.replace("{other}", other?.name || "someone in HN");
-  await db.from("fun_days").upsert({ day, user_id: who.id, other_id: other?.id || null, task, tpl: pick.i }, { onConflict: "day", ignoreDuplicates: true });
+  await db.from("fun_days").upsert({ day, user_id: who.id, other_id: pick.t.includes("{other}") ? other?.id || null : null, task, tpl: pick.i }, { onConflict: "day", ignoreDuplicates: true });
   return (await db.from("fun_days").select("*").eq("day", day).single()).data;
 }
 

@@ -372,9 +372,11 @@ function vFun(){
   const f=funToday(),people=[...S.active].sort((a,b)=>a.id.localeCompare(b.id));
   const seen=funSeen(),idx=f?people.findIndex(p=>p.id===f.user_id):-1;
   const intro=funLocked()?`<div class="note" style="border-left-color:var(--cy)"><span style="flex:1"><b>Daily Fun Wheel.</b> Spin today's wheel to unlock HNub.</span></div>`:'';
+  const bc=pcfg(),onBreakNow=!!(bc.starts&&bc.ends&&today()>=bc.starts&&today()<=bc.ends);
+  const breakNote=onBreakNow?`<div class="note" style="border-left-color:var(--warn)"><span style="flex:1"><b>🏠 Break mode</b> until ${esc(fmtDay(bc.ends))}: the wheel only picks tasks you can do from home.${lead?' Change the dates in Practice → Break settings.':''}</span></div>`:'';
   const hist=(R.fun_days||[]).filter(d=>d.day<today()).sort((a,b)=>b.day.localeCompare(a.day)).slice(0,7);
   const result=f&&seen&&!spinning?funResult(f):'';
-  return head('Fun')+intro+`<div class="funwrap"><div class="wheel"><div class="pin" aria-hidden="true"></div>${people.length?wheelSVG(people):''}</div>
+  return head('Fun')+intro+breakNote+`<div class="funwrap"><div class="wheel"><div class="pin" aria-hidden="true"></div>${people.length?wheelSVG(people):''}</div>
    <div class="funside">${funErr?`<div class="note">${esc(funErr)}</div>`:!f?`<p class="mut">Getting today's wheel ready…</p>`:''}
    ${f&&!seen?`<p class="whoq" style="margin:0 0 14px;font-size:17px">Who has to do today's task?</p><button class="btn big" data-act="spin" ${spinning?'disabled':''}>${spinning?'Spinning…':'Spin the wheel'}</button>`:''}
    <div id="funres">${result}</div></div></div>
